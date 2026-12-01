@@ -63,7 +63,8 @@ final class TripReports {
 
     private void showResult(TripStatistics statistics) {
         if (reportDialog != null) reportDialog.dismiss();
-        Dialog dialog = TripReportView.show(activity, statistics, reader, () -> forms.showReportSettlement(statistics));
+        Dialog dialog = TripReportView.show(activity, statistics, reader,
+                onConverted -> forms.showReportSettlement(statistics, onConverted));
         reportDialog = dialog;
         openTripId = statistics.trip.id;
         dialog.setOnDismissListener(ignored -> {

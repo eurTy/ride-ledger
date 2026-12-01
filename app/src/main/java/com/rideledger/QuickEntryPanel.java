@@ -127,11 +127,11 @@ final class QuickEntryPanel extends LinearLayout {
         paymentCaption = style.text("付款与分摊", LedgerStyle.CAPTION, style.muted);
         paymentCaption.setIncludeFontPadding(false);
         paymentHeader.addView(paymentCaption, new LayoutParams(-2, -2));
-        paymentAdjustedBadge = style.text("已调整", 11, style.primary);
+        paymentAdjustedBadge = style.text("已调整", 11, style.accentAmber);
         paymentAdjustedBadge.setTypeface(LedgerStyle.MEDIUM);
         paymentAdjustedBadge.setIncludeFontPadding(false);
         paymentAdjustedBadge.setPadding(dp(7), dp(1), dp(7), dp(1));
-        paymentAdjustedBadge.setBackground(style.rounded(style.selected, 0, LedgerStyle.PILL_RADIUS));
+        paymentAdjustedBadge.setBackground(style.rounded(style.accentAmberBg, style.accentAmberStroke, LedgerStyle.PILL_RADIUS));
         paymentAdjustedBadge.setVisibility(GONE);
         paymentAdjustedBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LayoutParams badgeMargin = new LayoutParams(-2, -2);
@@ -290,10 +290,10 @@ final class QuickEntryPanel extends LinearLayout {
         cashActions = new LinearLayout(activity);
         cashActions.setBaselineAligned(false);
         cashCard.addView(cashActions, fullWidth(0));
-        addCashAction(LedgerReview.CASH_LABEL, R.drawable.ic_ledger_cash_in, latestTrip, forms::moneyIn);
+        addCashAction(LedgerReview.CASH_LABEL, R.drawable.ic_ledger_cash_in, style.selected, style.primary, latestTrip, forms::moneyIn);
         if (trip.people() > 1)
-            addCashAction("成员还款", R.drawable.ic_ledger_cash_repayment, latestTrip, forms::transfer);
-        addCashAction("换汇", R.drawable.ic_ledger_cash_exchange, latestTrip, forms::exchange);
+            addCashAction("成员还款", R.drawable.ic_ledger_cash_repayment, style.accentBlueBg, style.accentBlue, latestTrip, forms::transfer);
+        addCashAction("换汇", R.drawable.ic_ledger_cash_exchange, style.accentAmberBg, style.accentAmber, latestTrip, forms::exchange);
         applyPresentation();
         amount.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -442,9 +442,9 @@ final class QuickEntryPanel extends LinearLayout {
         control.setLayoutParams(params);
     }
 
-    private void addCashAction(String label, int icon, Supplier<LedgerStore.Trip> latestTrip,
-                               Consumer<LedgerStore.Trip> openForm) {
-        CashAction action = new CashAction(label, icon, () -> {
+    private void addCashAction(String label, int icon, int fillColor, int fgColor,
+                               Supplier<LedgerStore.Trip> latestTrip, Consumer<LedgerStore.Trip> openForm) {
+        CashAction action = new CashAction(label, icon, fillColor, fgColor, () -> {
             LedgerStore.Trip current = latestTrip.get();
             if (current != null) openForm.accept(current);
         });
@@ -457,12 +457,12 @@ final class QuickEntryPanel extends LinearLayout {
         private final TextView label;
         private final ImageView icon;
 
-        CashAction(String title, int glyph, Runnable open) {
+        CashAction(String title, int glyph, int fillColor, int fgColor, Runnable open) {
             super(QuickEntryPanel.this.getContext());
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
             setPadding(dp(8), dp(10), dp(8), dp(10));
-            setBackground(style.ripple(style.rounded(style.soft, 0, LedgerStyle.CONTROL_RADIUS),
+            setBackground(style.ripple(style.rounded(fillColor, style.stroke, LedgerStyle.CONTROL_RADIUS),
                     LedgerStyle.CONTROL_RADIUS));
             setContentDescription(title);
             setFocusable(true);
@@ -470,11 +470,12 @@ final class QuickEntryPanel extends LinearLayout {
 
             icon = new ImageView(getContext());
             icon.setImageResource(glyph);
+            if (fgColor != style.primary) icon.setColorFilter(fgColor);
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(icon, new LayoutParams(dp(24), dp(24)));
 
-            label = style.text(title, LedgerStyle.CAPTION, style.primary);
+            label = style.text(title, LedgerStyle.CAPTION, fgColor);
             label.setTypeface(LedgerStyle.MEDIUM);
             label.setGravity(Gravity.CENTER);
             label.setIncludeFontPadding(false);
@@ -610,9 +611,9 @@ final class QuickEntryPanel extends LinearLayout {
         String rule = custom != null ? "自定义分摊" : personal ? (payments == null ? "仅付款人" : "各自承担") : "全员平摊";
         boolean customized = !payerId.equals(trip.localPerson) || personal || custom != null || payments != null;
         paymentAdjustedBadge.setVisibility(customized ? VISIBLE : GONE);
-        paymentSummary.setTextColor(customized ? style.primary : style.title);
-        paymentIcon.setBackground(style.rounded(customized ? style.selected : style.soft,
-                customized ? style.primary : style.stroke, LedgerStyle.CONTROL_RADIUS));
+        paymentSummary.setTextColor(customized ? style.accentAmber : style.title);
+        paymentIcon.setBackground(style.rounded(customized ? style.accentAmberBg : style.soft,
+                customized ? style.accentAmberStroke : style.stroke, LedgerStyle.CONTROL_RADIUS));
         paymentSummary.setPayment(person, rule);
         paymentControl.setContentDescription("付款与分摊，" + person + "，" + rule);
         amount.setEnabled(!drafts.isSubmitting(trip.id) && custom == null && payments == null);

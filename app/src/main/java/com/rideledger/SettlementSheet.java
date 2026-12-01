@@ -16,6 +16,7 @@ import android.widget.TableRow;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -23,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 
 /** Edits the rates for one on-screen settlement estimate. */
 final class SettlementSheet {
@@ -41,6 +43,18 @@ final class SettlementSheet {
     private LedgerSettlement settlement;
     private TextView error;
     private String targetCode = "";
+    private BiConsumer<String, Map<String, String>> onConverted;
+    private final Set<String> extraCurrencies = new LinkedHashSet<>();
+
+    void setOnConverted(BiConsumer<String, Map<String, String>> onConverted) {
+        this.onConverted = onConverted;
+    }
+
+    void setExtraCurrencies(Collection<String> currencies) {
+        extraCurrencies.clear();
+        if (currencies != null) extraCurrencies.addAll(currencies);
+        rebuildRates();
+    }
 
     SettlementSheet(Activity activity, LedgerStore.Trip trip, LinearLayout form, LinearLayout fields, EditText target,
                     LedgerStyle style, LedgerSettlement settlement, boolean financialConflict,
@@ -87,6 +101,7 @@ final class SettlementSheet {
         Set<String> currencies = new LinkedHashSet<>();
         currencies.add("CNY");
         currencies.addAll(settlement.currencies());
+        currencies.addAll(extraCurrencies);
         if (!targetCode.isEmpty()) currencies.add(targetCode);
         List<String> options = new ArrayList<>(currencies);
         style.showChoices(anchor, options, options.indexOf(targetCode), index -> {
@@ -107,6 +122,7 @@ final class SettlementSheet {
             debts = settlement.convert(currency, usedQuotes);
         }
         catch (IllegalArgumentException invalid) { showError(invalid.getMessage()); return; }
+        if (onConverted != null) onConverted.accept(currency, new LinkedHashMap<>(usedQuotes));
 
         TextView title = style.heading("结算结果", LedgerStyle.LABEL);
         title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -145,6 +161,7 @@ final class SettlementSheet {
     private void rebuildRates() {
         String nextCode = CurrencyHistory.valid(target.getText().toString());
         Set<String> required = new LinkedHashSet<>(settlement.currencies());
+        required.addAll(extraCurrencies);
         required.remove(nextCode);
         if (nextCode.isEmpty()) required.clear();
         if (nextCode.equals(targetCode) && required.equals(inputs.keySet())) return;

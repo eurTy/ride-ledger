@@ -28,7 +28,9 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
@@ -460,16 +462,33 @@ final class LedgerForms {
     }
 
     void showSettlement(LedgerStore.Trip trip, LedgerReview review) {
-        showSettlement(trip, review.settlementAmounts, review.financialConflict, null);
+        showSettlement(trip, review.settlementAmounts, review.financialConflict, null, null, null);
     }
 
     void showReportSettlement(TripStatistics statistics) {
+        showReportSettlement(statistics, null);
+    }
+
+    void showReportSettlement(TripStatistics statistics, BiConsumer<String, Map<String, String>> onConverted) {
         LedgerReport report = statistics.report;
-        showSettlement(statistics.trip, report.settlement, report.financialConflict, statistics.settlementShareScope());
+        showSettlement(statistics.trip, report.settlement, report.financialConflict,
+                statistics.settlementShareScope(), onConverted, reportCurrencies(report));
+    }
+
+    private static List<String> reportCurrencies(LedgerReport report) {
+        List<String> codes = new ArrayList<>();
+        for (LedgerReport.Section section : report.sections) {
+            if (!"支出总计".equals(section.title)) continue;
+            for (LedgerReport.Entry entry : section.entries) {
+                for (LedgerReport.AmountColumn column : entry.amountColumns) codes.addAll(column.values.keySet());
+            }
+        }
+        return codes;
     }
 
     private void showSettlement(LedgerStore.Trip trip, LedgerSettlement settlement, boolean financialConflict,
-                                List<String> shareScope) {
+                                List<String> shareScope, BiConsumer<String, Map<String, String>> onConverted,
+                                List<String> extraCurrencies) {
         LinearLayout form = form();
         form.setPaddingRelative(form.getPaddingStart(), 0, form.getPaddingEnd(), dp(LedgerStyle.ITEM_GAP));
         int available = Math.min(style.windowWidth(), dp(LedgerStyle.FORM_MAX_WIDTH))
@@ -498,6 +517,8 @@ final class LedgerForms {
         fields.addView(targetLine, targetSize);
         SettlementSheet sheet = new SettlementSheet(activity, trip, form, fields, currency.field, style,
                 settlement, financialConflict, readExecutor, shareScope);
+        sheet.setOnConverted(onConverted);
+        sheet.setExtraCurrencies(extraCurrencies);
         currency.historyButton.setContentDescription("选择结算币种");
         currency.historyButton.setOnClickListener(sheet::chooseTarget);
         showSheet("汇率结算", null, form, "计算结算", (dialog, confirm, cancel, error) -> sheet.calculate(error));

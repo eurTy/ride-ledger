@@ -625,20 +625,20 @@ final class ReviewPanel extends ListView {
             }
             if (state.phase == SyncEngine.Phase.SYNCING) {
                 syncPill.setText("● 同步中");
-                syncPill.setTextColor(style.primary);
-                syncPill.setBackground(style.ripple(style.rounded(style.selected, 0, LedgerStyle.PILL_RADIUS),
+                syncPill.setTextColor(style.accentBlue);
+                syncPill.setBackground(style.ripple(style.rounded(style.accentBlueBg, 0, LedgerStyle.PILL_RADIUS),
                         LedgerStyle.PILL_RADIUS));
                 syncPill.setVisibility(VISIBLE);
             } else if (state.pending > 0) {
                 syncPill.setText("● 待确认 " + state.pending);
-                syncPill.setTextColor(style.warning);
-                syncPill.setBackground(style.ripple(style.rounded(style.soft, style.stroke, LedgerStyle.PILL_RADIUS),
+                syncPill.setTextColor(style.accentAmber);
+                syncPill.setBackground(style.ripple(style.rounded(style.accentAmberBg, style.accentAmberStroke, LedgerStyle.PILL_RADIUS),
                         LedgerStyle.PILL_RADIUS));
                 syncPill.setVisibility(VISIBLE);
             } else if (!state.links.isEmpty()) {
                 syncPill.setText("● 附近队友");
-                syncPill.setTextColor(style.primary);
-                syncPill.setBackground(style.ripple(style.rounded(style.selected, 0, LedgerStyle.PILL_RADIUS),
+                syncPill.setTextColor(style.accentBlue);
+                syncPill.setBackground(style.ripple(style.rounded(style.accentBlueBg, 0, LedgerStyle.PILL_RADIUS),
                         LedgerStyle.PILL_RADIUS));
                 syncPill.setVisibility(VISIBLE);
             } else if (state.searching) {
@@ -734,12 +734,20 @@ final class ReviewPanel extends ListView {
         item.setBackground(style.rounded(pending ? style.pendingRecord : style.confirmedRecord, style.stroke, RECORD_RADIUS));
         if (item instanceof RecordCard) {
             RecordCard card = (RecordCard) item;
+            int semanticColor = recordSemanticColor(record);
             card.pendingBadge.setVisibility(pending ? VISIBLE : GONE);
-            card.statusStripe.setBackground(style.rounded(attention ? style.warning : style.primary, 0, 2));
-            card.statusStripe.setAlpha(attention ? 1f : 0.35f);
+            card.type.setTextColor(semanticColor);
+            card.statusStripe.setBackground(style.rounded(attention ? style.warning : semanticColor, 0, 2));
+            card.statusStripe.setAlpha(attention ? 1f : 0.72f);
         }
         item.setContentDescription(record.label + (record.event.conflicted() ? "，有并发修改" : "") +
                 (pending ? "，待同步" : ""));
+    }
+
+    private int recordSemanticColor(LedgerReview.Row record) {
+        if ("shared".equals(record.filter) || "transfer".equals(record.event.kind)) return style.accentBlue;
+        if ("exchange".equals(record.filter)) return style.accentAmber;
+        return style.primary;
     }
 
     private final class RecordCard extends LinearLayout {

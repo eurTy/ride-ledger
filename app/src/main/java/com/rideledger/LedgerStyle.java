@@ -53,6 +53,7 @@ final class LedgerStyle {
 
     final int page, pageGlow, surface, ink, title, muted, hint, primary, selected, soft, stroke, fieldLine, divider;
     final int danger, dangerStroke, warning, pressed, pendingRecord, confirmedRecord, photoBackdrop;
+    final int accentBlue, accentBlueBg, accentAmber, accentAmberBg, accentAmberStroke;
     private final Context context;
 
     LedgerStyle(Context context) {
@@ -77,6 +78,11 @@ final class LedgerStyle {
         pendingRecord = context.getColor(R.color.ledger_pending_record);
         confirmedRecord = context.getColor(R.color.ledger_confirmed_record);
         photoBackdrop = context.getColor(R.color.ledger_photo_backdrop);
+        accentBlue = context.getColor(R.color.ledger_accent_blue);
+        accentBlueBg = context.getColor(R.color.ledger_accent_blue_bg);
+        accentAmber = context.getColor(R.color.ledger_accent_amber);
+        accentAmberBg = context.getColor(R.color.ledger_accent_amber_bg);
+        accentAmberStroke = context.getColor(R.color.ledger_accent_amber_stroke);
     }
 
     int dp(int value) { return Math.round(value * context.getResources().getDisplayMetrics().density); }

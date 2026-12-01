@@ -4,7 +4,7 @@
 
 为旅行设计的安卓离线账本。每趟旅行独立记录支出、分摊、还款和换汇。队友在附近时自动补传账目，行程结束后可查看分类统计、导出日志并核对结算。
 
-[下载 Android 0.2.15 APK](https://github.com/eurTy/ride-ledger/releases/download/0.2.15/0.2.15.apk) · [版本记录](CHANGELOG.md) · [连接与真机测试](docs/android-peer-sync.md)
+[下载 Android 0.2.16 APK](https://github.com/eurTy/ride-ledger/releases/download/v0.2.16/ride-ledger-0.2.16-unsigned.apk) · [版本记录](CHANGELOG.md) · [连接与真机测试](docs/android-peer-sync.md)
 
 ## 旅行与小队
 

@@ -18,15 +18,22 @@ import android.widget.TextView;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.SortedMap;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** Displays only aggregate figures from the confirmed part of a trip's ledger. */
 final class TripReportView {
@@ -37,17 +44,24 @@ final class TripReportView {
 
     private final Activity activity;
     private final LedgerStyle style;
+    private String convertedCurrency;
+    private Map<String, String> convertedQuotes = Collections.emptyMap();
+    private Map<String, BigDecimal> convertedRates = Collections.emptyMap();
+    private boolean showConverted;
+    private Button modeToggle;
 
     private TripReportView(Activity activity) {
         this.activity = activity;
         style = new LedgerStyle(activity);
     }
 
-    static Dialog show(Activity activity, TripStatistics statistics, Executor executor, Runnable convert) {
-        return new TripReportView(activity).display(statistics, executor, convert);
+    static Dialog show(Activity activity, TripStatistics statistics, Executor executor,
+                       Consumer<BiConsumer<String, Map<String, String>>> openSettlement) {
+        return new TripReportView(activity).display(statistics, executor, openSettlement);
     }
 
-    private Dialog display(TripStatistics statistics, Executor executor, Runnable convert) {
+    private Dialog display(TripStatistics statistics, Executor executor,
+                           Consumer<BiConsumer<String, Map<String, String>>> openSettlement) {
         Dialog dialog = new Dialog(activity, R.style.LedgerTheme);
         dialog.setTitle(TITLE);
         LinearLayout root = column();
@@ -55,6 +69,16 @@ final class TripReportView {
         if (Build.VERSION.SDK_INT >= 28) root.setAccessibilityPaneTitle(TITLE);
         LinearLayout toolbar = style.topBar(TITLE, dialog::dismiss);
         toolbar.setBackgroundColor(style.surface);
+        modeToggle = style.button("", LedgerStyle.Action.TINT, null);
+        modeToggle.setTextSize(LedgerStyle.CAPTION);
+        int compact = style.dp(LedgerStyle.COMPACT_HEIGHT);
+        modeToggle.setMinHeight(compact);
+        modeToggle.setMinimumHeight(compact);
+        modeToggle.setPadding(style.dp(12), style.dp(6), style.dp(12), style.dp(6));
+        modeToggle.setVisibility(View.GONE);
+        LinearLayout.LayoutParams toggleSize = new LinearLayout.LayoutParams(WRAP, WRAP);
+        toggleSize.setMarginStart(style.dp(LedgerStyle.CONTROL_GAP));
+        toolbar.addView(modeToggle, toggleSize);
         root.addView(toolbar);
         divider(root);
 
@@ -64,7 +88,33 @@ final class TripReportView {
         body.setPadding(inset, style.dp(LedgerStyle.PAGE_INSET), inset, style.dp(24));
         scroll.addView(body, new ScrollView.LayoutParams(FULL, WRAP));
         root.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
-        buildReport(body, statistics, executor, convert);
+
+        Runnable[] rebuild = new Runnable[1];
+        BiConsumer<String, Map<String, String>> onConverted = (currency, quotes) -> {
+            Map<String, BigDecimal> parsed = new LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : quotes.entrySet()) {
+                try { parsed.put(entry.getKey(), Money.exchangeRate(entry.getValue())); }
+                catch (IllegalArgumentException ignored) { }
+            }
+            convertedCurrency = currency;
+            convertedQuotes = Collections.unmodifiableMap(new LinkedHashMap<>(quotes));
+            convertedRates = Collections.unmodifiableMap(parsed);
+            showConverted = true;
+            rebuild[0].run();
+        };
+        Runnable convert = () -> openSettlement.accept(onConverted);
+        rebuild[0] = () -> {
+            updateModeToggle();
+            body.removeAllViews();
+            buildReport(body, statistics, executor, convert);
+        };
+        modeToggle.setOnClickListener(view -> {
+            if (convertedCurrency == null) return;
+            LedgerStyle.hapticTick(view);
+            showConverted = !showConverted;
+            rebuild[0].run();
+        });
+        rebuild[0].run();
 
         Window window = dialog.getWindow();
         FormInput.fitActivityWindow(window, root);
@@ -72,6 +122,21 @@ final class TripReportView {
         dialog.show();
         window.setLayout(FULL, FULL);
         return dialog;
+    }
+
+    private void updateModeToggle() {
+        if (modeToggle == null) return;
+        if (convertedCurrency == null) {
+            modeToggle.setVisibility(View.GONE);
+            return;
+        }
+        modeToggle.setVisibility(View.VISIBLE);
+        modeToggle.setText(showConverted ? "切到换算前" : "切到换算后");
+        modeToggle.setContentDescription(showConverted ? "切换到换算前原币种视图" : "切换到换算后" + convertedCurrency + "视图");
+        modeToggle.setTextColor(showConverted ? style.accentBlue : style.primary);
+        modeToggle.setBackground(style.ripple(
+                style.rounded(showConverted ? style.accentBlueBg : style.selected, 0, LedgerStyle.PILL_RADIUS),
+                LedgerStyle.PILL_RADIUS));
     }
 
     private void buildReport(LinearLayout body, TripStatistics statistics, Executor executor, Runnable convert) {
@@ -91,6 +156,12 @@ final class TripReportView {
         String scope = statistics.pending ? "仅统计已同步账目 · 还有账目待同步"
                 : solo ? "本机账目统计" : "已同步账目统计";
         caption(summary, scope, statistics.pending ? style.warning : style.muted);
+        if (convertedCurrency != null) {
+            String modeNote = showConverted
+                    ? "当前视图：换算后（" + convertedCurrency + "）" + rateSummary()
+                    : "当前视图：换算前（原币种），点右上角可一键切回换算后";
+            caption(summary, modeNote, showConverted ? style.accentBlue : style.primary);
+        }
 
         LedgerReport.Section totals = section(report, "支出总计");
         if (totals == null || totals.entries.size() <= 1) {
@@ -107,28 +178,56 @@ final class TripReportView {
     }
 
     private void addSettlementActions(LinearLayout body, TripStatistics statistics, Executor executor, Runnable convert) {
-        List<LedgerSettlement.Debt> debts = statistics.report.settlement.byCurrency();
-        if (!debts.isEmpty()) {
+        boolean convertedMode = showConverted && convertedCurrency != null;
+        List<LedgerSettlement.Debt> debts = convertedMode
+                ? statistics.report.settlement.convert(convertedCurrency, convertedQuotes)
+                : statistics.report.settlement.byCurrency();
+        String shareCurrency = convertedMode ? convertedCurrency : "";
+        Map<String, String> shareQuotes = convertedMode ? convertedQuotes : Collections.emptyMap();
+        if (convertedMode) {
+            LinearLayout settlementCard = card(body, false);
+            settlementCard.addView(style.heading("结算预览（已折算为 " + convertedCurrency + "）", LedgerStyle.SECTION_TITLE));
+            if (debts.isEmpty()) {
+                caption(settlementCard, "折算后无需转账", style.muted);
+            } else {
+                for (LedgerSettlement.Debt debt : debts) {
+                    divider(settlementCard);
+                    stat(settlementCard, new LedgerReport.Entry(debt.payer + " 应还 " + debt.recipient, debt.amounts.get(0)), 18);
+                }
+            }
+        }
+        if (!debts.isEmpty() || !statistics.report.settlement.currencies().isEmpty()) {
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(WRAP, WRAP);
             size.gravity = Gravity.END;
             body.addView(style.button("汇率结算", LedgerStyle.Action.QUIET, convert), size);
         }
         Button share = style.button("一键分享结算", LedgerStyle.Action.PRIMARY, null);
         body.addView(share, new LinearLayout.LayoutParams(FULL, WRAP));
-        share.setOnClickListener(view -> SettlementShare.send(activity, executor, share, statistics.trip.name, "",
-                debts, Collections.emptyMap(), statistics.settlementShareScope()));
+        share.setOnClickListener(view -> SettlementShare.send(activity, executor, share, statistics.trip.name, shareCurrency,
+                debts, shareQuotes, statistics.settlementShareScope()));
     }
 
     private void addTotals(LinearLayout summary, LedgerReport.Section totals) {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(FULL, WRAP);
         size.topMargin = style.dp(LedgerStyle.CONTROL_GAP);
         summary.addView(style.heading(totals.title, LedgerStyle.SECTION_TITLE), size);
+        SortedMap<String, BigInteger> merged = showConverted && convertedCurrency != null ? new TreeMap<>() : null;
         for (LedgerReport.Entry entry : totals.entries) {
             if ("支出笔数".equals(entry.label)) {
                 caption(summary, entry.value + "支出", style.muted);
+            } else if (merged != null) {
+                for (LedgerReport.AmountColumn column : entry.amountColumns) {
+                    for (Map.Entry<String, BigInteger> item : column.values.entrySet()) {
+                        merged.merge(item.getKey(), item.getValue(), BigInteger::add);
+                    }
+                }
             } else {
                 addAmountTable(summary, style, entry.amountColumns, 20, false);
             }
+        }
+        if (merged != null && !merged.isEmpty()) {
+            List<LedgerReport.AmountColumn> combined = Collections.singletonList(new LedgerReport.AmountColumn("", merged));
+            addAmountTable(summary, style, convertColumns(combined), 20, false);
         }
     }
 
@@ -153,8 +252,51 @@ final class TripReportView {
     private void amountGroup(LinearLayout card, LedgerReport.Entry entry, boolean member) {
         boolean singleMember = entry.memberTotals.size() == 1;
         addAmountHeading(card, style, entry.label, singleMember ? "" : entry.amountNote, member);
-        if (!singleMember) addAmountTable(card, style, entry.amountColumns, LedgerStyle.LABEL, member);
+        if (!singleMember) addAmountTable(card, style, convertColumns(entry.amountColumns), LedgerStyle.LABEL, member);
         for (LedgerReport.Entry subtotal : entry.memberTotals) amountGroup(card, subtotal, true);
+    }
+
+    private String rateSummary() {
+        if (convertedQuotes.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(" · 汇率 ");
+        int count = 0;
+        for (Map.Entry<String, String> entry : convertedQuotes.entrySet()) {
+            if (count++ > 0) sb.append("、");
+            sb.append("1 ").append(entry.getKey()).append("=").append(entry.getValue());
+        }
+        return sb.toString();
+    }
+
+    private List<LedgerReport.AmountColumn> convertColumns(List<LedgerReport.AmountColumn> columns) {
+        if (!showConverted || convertedCurrency == null) return columns;
+        int targetScale = Money.scale(convertedCurrency);
+        List<LedgerReport.AmountColumn> converted = new ArrayList<>(columns.size());
+        for (LedgerReport.AmountColumn column : columns) {
+            BigDecimal sum = BigDecimal.ZERO;
+            boolean hasConverted = false;
+            SortedMap<String, BigInteger> nextValues = new TreeMap<>();
+            for (Map.Entry<String, BigInteger> item : column.values.entrySet()) {
+                String source = item.getKey();
+                if (source.equals(convertedCurrency)) {
+                    sum = sum.add(new BigDecimal(item.getValue()));
+                    hasConverted = true;
+                } else {
+                    BigDecimal rate = convertedRates.get(source);
+                    if (rate != null) {
+                        BigDecimal factor = rate.scaleByPowerOfTen(targetScale - Money.scale(source));
+                        sum = sum.add(factor.multiply(new BigDecimal(item.getValue())));
+                        hasConverted = true;
+                    } else {
+                        nextValues.put(source, item.getValue());
+                    }
+                }
+            }
+            if (hasConverted) {
+                nextValues.put(convertedCurrency, sum.setScale(0, RoundingMode.HALF_UP).toBigInteger());
+            }
+            converted.add(new LedgerReport.AmountColumn(column.label, nextValues));
+        }
+        return converted;
     }
 
     static void addAmountHeading(LinearLayout card, LedgerStyle style, String label, String detail, boolean member) {
