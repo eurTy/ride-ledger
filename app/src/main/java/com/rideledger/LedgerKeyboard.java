@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewTreeObserver;
@@ -14,9 +15,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.math.BigDecimal;
 import java.util.function.Consumer;
 
-/** Built-in numeric (with 00/000) and uppercase English QWERTY keyboard for amounts and currencies. */
+/** Built-in numeric (with 00/000 and +/-/=) and uppercase English QWERTY keyboard. */
 final class LedgerKeyboard extends LinearLayout {
     private static final int KEY_HEIGHT = 48;
     private static final int ROW_GAP = 6;
@@ -29,6 +31,11 @@ final class LedgerKeyboard extends LinearLayout {
     private final LinearLayout englishPad;
     private final TextView numericAction;
     private final TextView englishAction;
+    private TextView exprPreview;
+    private BigDecimal pendingLeft;
+    private char pendingOp;
+    private boolean freshOperand;
+    private EditText lastFocusedField;
     private final ViewTreeObserver.OnGlobalFocusChangeListener focusChanged = (oldView, newView) -> updateVisibility();
 
     LedgerKeyboard(Context context, LedgerStyle style, View focusSink) {
@@ -67,13 +74,49 @@ final class LedgerKeyboard extends LinearLayout {
     }
 
     private void buildNumericPad() {
+        int gap = style.dp(ROW_GAP);
+        LinearLayout exprBar = new LinearLayout(getContext());
+        exprBar.setOrientation(HORIZONTAL);
+        exprBar.setGravity(Gravity.CENTER_VERTICAL);
+        exprBar.setBaselineAligned(false);
+        exprPreview = style.text("快捷算式", LedgerStyle.CAPTION, style.muted);
+        exprPreview.setFontFeatureSettings("tnum");
+        exprPreview.setSingleLine(true);
+        exprPreview.setEllipsize(TextUtils.TruncateAt.START);
+        exprPreview.setPadding(style.dp(6), 0, style.dp(6), 0);
+        exprBar.addView(exprPreview, new LayoutParams(0, -2, 1f));
+
+        int opW = style.dp(44), opH = style.dp(36);
+        String[] ops = {"+", "-", "="};
+        for (int i = 0; i < ops.length; i++) {
+            String op = ops[i];
+            TextView key = keyView(op, 17, style.primary, style.soft, style.stroke, 9);
+            key.setPadding(0, 0, 0, 0);
+            key.setIncludeFontPadding(false);
+            if ("+".equals(op)) {
+                key.setContentDescription("加");
+                key.setOnClickListener(v -> applyOperator('+'));
+            } else if ("-".equals(op)) {
+                key.setContentDescription("减");
+                key.setOnClickListener(v -> applyOperator('-'));
+            } else {
+                key.setContentDescription("等于");
+                key.setOnClickListener(v -> evaluateEquals(true));
+            }
+            LayoutParams opParams = new LayoutParams(opW, opH);
+            opParams.setMarginStart(gap);
+            exprBar.addView(key, opParams);
+        }
+        LayoutParams barParams = new LayoutParams(-1, style.dp(38));
+        barParams.bottomMargin = gap;
+        numericPad.addView(exprBar, barParams);
+
         String[][] rows = {
                 {"1", "2", "3", "⌫"},
                 {"4", "5", "6", "00"},
                 {"7", "8", "9", "000"},
                 {".", "0", "⌄", "ACTION"}
         };
-        int gap = style.dp(ROW_GAP);
         int keyHeight = style.dp(KEY_HEIGHT);
         for (int r = 0; r < rows.length; r++) {
             LinearLayout row = new LinearLayout(getContext());
@@ -233,6 +276,10 @@ final class LedgerKeyboard extends LinearLayout {
         boolean numeric = focused instanceof FormInput.AmountField && focused.isEnabled() && hasWindowFocus();
         boolean english = focused instanceof FormInput.CurrencyField && focused.isEnabled() && hasWindowFocus();
         boolean show = numeric || english;
+        if (focused != lastFocusedField) {
+            resetCalculator();
+            lastFocusedField = focused instanceof EditText ? (EditText) focused : null;
+        }
         if (!show) {
             if (getVisibility() == VISIBLE) {
                 setVisibility(GONE);
@@ -278,6 +325,20 @@ final class LedgerKeyboard extends LinearLayout {
         EditText target = activeField();
         if (!(target instanceof FormInput.AmountField)) return;
         Editable text = target.getText();
+        if (pendingOp != 0 && freshOperand) {
+            freshOperand = false;
+            if (".".equals(token)) {
+                text.replace(0, text.length(), "0.");
+            } else if ("0".equals(token) || "00".equals(token) || "000".equals(token)) {
+                text.replace(0, text.length(), "0");
+            } else {
+                text.replace(0, text.length(), token);
+            }
+            target.setSelection(text.length());
+            updateExprPreview(target);
+            LedgerStyle.hapticTick(this);
+            return;
+        }
         int rawStart = target.getSelectionStart();
         int rawEnd = target.getSelectionEnd();
         int start = rawStart < 0 ? text.length() : Math.min(rawStart, rawEnd);
@@ -297,6 +358,7 @@ final class LedgerKeyboard extends LinearLayout {
             if (before.isEmpty() && after.isEmpty() && zeros) {
                 text.replace(0, text.length(), "0");
                 target.setSelection(1);
+                updateExprPreview(target);
                 LedgerStyle.hapticTick(this);
                 return;
             }
@@ -307,6 +369,7 @@ final class LedgerKeyboard extends LinearLayout {
                 } else {
                     text.replace(0, text.length(), token);
                 }
+                updateExprPreview(target);
                 LedgerStyle.hapticTick(this);
                 return;
             }
@@ -317,6 +380,7 @@ final class LedgerKeyboard extends LinearLayout {
             return;
         }
         text.replace(start, end, insert);
+        updateExprPreview(target);
         LedgerStyle.hapticTick(this);
     }
 
@@ -346,6 +410,8 @@ final class LedgerKeyboard extends LinearLayout {
         int end = rawEnd < 0 ? text.length() : Math.max(rawStart, rawEnd);
         if (start != end) text.delete(start, end);
         else if (start > 0) text.delete(start - 1, start);
+        freshOperand = false;
+        if (target instanceof FormInput.AmountField) updateExprPreview(target);
         LedgerStyle.hapticTick(this);
     }
 
@@ -353,8 +419,96 @@ final class LedgerKeyboard extends LinearLayout {
         EditText target = activeField();
         if (target == null) return false;
         target.getText().clear();
+        resetCalculator();
         LedgerStyle.hapticTick(this);
         return true;
+    }
+
+    private void applyOperator(char op) {
+        EditText target = activeField();
+        if (!(target instanceof FormInput.AmountField)) return;
+        if (pendingOp != 0 && !freshOperand) {
+            if (!evaluateEquals(false)) return;
+        }
+        BigDecimal current = parseField(target);
+        if (current == null) current = BigDecimal.ZERO;
+        pendingLeft = current;
+        pendingOp = op;
+        freshOperand = true;
+        updateExprPreview(target);
+        LedgerStyle.hapticTick(this);
+    }
+
+    private boolean evaluateEquals(boolean resetAfter) {
+        EditText target = activeField();
+        if (!(target instanceof FormInput.AmountField)) return false;
+        if (pendingOp == 0 || pendingLeft == null) {
+            if (resetAfter) LedgerStyle.hapticTick(this);
+            return true;
+        }
+        BigDecimal right = freshOperand ? BigDecimal.ZERO : parseField(target);
+        if (right == null) right = BigDecimal.ZERO;
+        BigDecimal result = pendingOp == '+' ? pendingLeft.add(right) : pendingLeft.subtract(right);
+        if (result.signum() < 0) {
+            LedgerStyle.hapticReject(this);
+            if (exprPreview != null) exprPreview.setText("结果不能为负");
+            return false;
+        }
+        String formatted = result.compareTo(BigDecimal.ZERO) == 0 ? "0" : result.stripTrailingZeros().toPlainString();
+        if (formatted.length() > MAX_AMOUNT_LENGTH) {
+            LedgerStyle.hapticReject(this);
+            return false;
+        }
+        target.getText().replace(0, target.getText().length(), formatted);
+        target.setSelection(formatted.length());
+        if (resetAfter) {
+            resetCalculator();
+            LedgerStyle.hapticConfirm(this);
+        } else {
+            pendingLeft = result;
+            freshOperand = true;
+        }
+        return true;
+    }
+
+    private void updateExprPreview(EditText target) {
+        if (exprPreview == null) return;
+        if (pendingOp == 0 || pendingLeft == null) {
+            exprPreview.setText("快捷算式");
+            return;
+        }
+        String leftStr = pendingLeft.compareTo(BigDecimal.ZERO) == 0 ? "0" : pendingLeft.stripTrailingZeros().toPlainString();
+        if (freshOperand) {
+            exprPreview.setText(leftStr + " " + pendingOp + " ");
+            return;
+        }
+        BigDecimal right = parseField(target);
+        if (right == null) {
+            exprPreview.setText(leftStr + " " + pendingOp + " ");
+            return;
+        }
+        BigDecimal sum = pendingOp == '+' ? pendingLeft.add(right) : pendingLeft.subtract(right);
+        String rightStr = right.compareTo(BigDecimal.ZERO) == 0 ? "0" : right.stripTrailingZeros().toPlainString();
+        if (sum.signum() < 0) {
+            exprPreview.setText(leftStr + " " + pendingOp + " " + rightStr + "（负）");
+        } else {
+            String resStr = sum.compareTo(BigDecimal.ZERO) == 0 ? "0" : sum.stripTrailingZeros().toPlainString();
+            exprPreview.setText(leftStr + " " + pendingOp + " " + rightStr + " = " + resStr);
+        }
+    }
+
+    private static BigDecimal parseField(EditText field) {
+        String raw = field.getText().toString().trim();
+        if (raw.isEmpty() || ".".equals(raw)) return null;
+        try { return new BigDecimal(raw); }
+        catch (NumberFormatException ignored) { return null; }
+    }
+
+    private void resetCalculator() {
+        pendingLeft = null;
+        pendingOp = 0;
+        freshOperand = false;
+        if (exprPreview != null) exprPreview.setText("快捷算式");
     }
 
     private void performAction() {
@@ -362,6 +516,9 @@ final class LedgerKeyboard extends LinearLayout {
         if (target == null) {
             dismiss();
             return;
+        }
+        if (target instanceof FormInput.AmountField && pendingOp != 0) {
+            if (!evaluateEquals(true)) return;
         }
         LedgerStyle.hapticConfirm(this);
         int action = target.getImeOptions() & EditorInfo.IME_MASK_ACTION;
@@ -371,6 +528,7 @@ final class LedgerKeyboard extends LinearLayout {
 
     boolean dismiss() {
         if (getVisibility() != VISIBLE) return false;
+        resetCalculator();
         setVisibility(GONE);
         if (onVisibilityChanged != null) onVisibilityChanged.accept(false);
         View focused = getRootView().findFocus();

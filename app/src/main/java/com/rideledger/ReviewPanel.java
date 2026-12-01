@@ -6,9 +6,11 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.text.Editable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
@@ -20,6 +22,7 @@ import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -49,8 +52,6 @@ final class ReviewPanel extends ListView {
         void reconnect();
         void showConnectionDetails();
         void convertSettlement();
-        default boolean canSwitchTrip() { return false; }
-        default void switchTrip(View anchor) {}
         default void openQuickEntry() {}
     }
 
@@ -103,7 +104,7 @@ final class ReviewPanel extends ListView {
         connection = new ConnectionBadge(context, actions::reconnect, actions::showConnectionDetails);
         int availableWidth = style.windowWidth() - getPaddingLeft() - getPaddingRight();
         connection.setMaxWidth(Math.max(dp(60), availableWidth / 2));
-        header.addView(style.tripTitleRow(tripName, connection, actions.canSwitchTrip() ? actions::switchTrip : null),
+        header.addView(style.tripTitleRow(tripName, connection),
                 new LinearLayout.LayoutParams(-1, -2));
         if (model.incomplete) text(header, "部分记录超出金额范围，合计不完整。", LedgerStyle.LABEL, style.warning);
         LinearLayout spending = card(header, "总支出", R.drawable.ic_ledger_receipt);
@@ -382,11 +383,15 @@ final class ReviewPanel extends ListView {
 
     private final class RecordsOverlay extends LinearLayout {
         private final ListView list;
-        private final TextView title, syncPill;
+        private final TextView title, syncPill, totalCount, clearSearch;
+        private final EditText searchInput;
         private final ImageButton trash;
         private final Button exportButton, closeButton, cancel, delete;
         private final BaseAdapter adapter;
+        private final List<LedgerReview.Row> visibleRecords = new ArrayList<>();
+        private final List<TextView> overlayFilters = new ArrayList<>();
         private final Set<String> selected = new LinkedHashSet<>();
+        private String overlayFilter = "all";
         private boolean selecting;
         private AlertDialog confirmation;
 
@@ -428,8 +433,8 @@ final class ReviewPanel extends ListView {
             LinearLayout metaRow = new LinearLayout(getContext());
             metaRow.setGravity(Gravity.CENTER_VERTICAL);
             metaRow.setPadding(0, 0, 0, dp(5));
-            TextView total = style.text(model.records.size() + " 笔", 12, style.muted);
-            metaRow.addView(total, new LinearLayout.LayoutParams(0, -2, 1));
+            totalCount = style.text(model.records.size() + " 笔", 12, style.muted);
+            metaRow.addView(totalCount, new LinearLayout.LayoutParams(0, -2, 1));
             syncPill = style.text("", 12, style.muted);
             syncPill.setTypeface(LedgerStyle.MEDIUM);
             syncPill.setIncludeFontPadding(false);
@@ -448,14 +453,65 @@ final class ReviewPanel extends ListView {
             addView(metaRow, new LinearLayout.LayoutParams(-1, -2));
             if (lastTrip != null && lastSyncState != null) updateSync(lastTrip, lastSyncState);
 
+            LinearLayout searchRow = new LinearLayout(getContext());
+            searchRow.setOrientation(HORIZONTAL);
+            searchRow.setGravity(Gravity.CENTER_VERTICAL);
+            searchRow.setBackground(style.rounded(style.soft, style.stroke, LedgerStyle.CONTROL_RADIUS));
+            searchRow.setPadding(dp(12), dp(2), dp(6), dp(2));
+            searchInput = new EditText(getContext());
+            searchInput.setSingleLine(true);
+            searchInput.setHint("搜索备注、成员或金额");
+            searchInput.setTextColor(style.ink);
+            searchInput.setHintTextColor(style.hint);
+            searchInput.setTextSize(LedgerStyle.LABEL);
+            searchInput.setBackground(null);
+            searchInput.setMinHeight(dp(40));
+            searchInput.setPadding(0, dp(4), dp(4), dp(4));
+            searchRow.addView(searchInput, new LinearLayout.LayoutParams(0, -2, 1));
+            clearSearch = style.text("×", 18, style.muted);
+            clearSearch.setGravity(Gravity.CENTER);
+            clearSearch.setContentDescription("清空搜索");
+            clearSearch.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
+            clearSearch.setVisibility(GONE);
+            searchRow.addView(clearSearch, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(-1, -2);
+            searchParams.bottomMargin = dp(6);
+            addView(searchRow, searchParams);
+
+            LinearLayout filterRow = new LinearLayout(getContext());
+            filterRow.setOrientation(HORIZONTAL);
+            filterRow.setBaselineAligned(false);
+            for (int i = 0; i < KEYS.length; i++) {
+                String key = KEYS[i];
+                TextView chip = style.text(LABELS[i], 12, style.muted);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setIncludeFontPadding(false);
+                chip.setMinHeight(dp(34));
+                chip.setPadding(dp(2), dp(4), dp(2), dp(4));
+                chip.setFocusable(true);
+                chip.setOnClickListener(v -> {
+                    LedgerStyle.hapticTick(v);
+                    overlayFilter = key;
+                    applyOverlayFilter();
+                });
+                LayoutParams chipParams = new LayoutParams(0, -2, 1);
+                if (i + 1 < KEYS.length) chipParams.setMarginEnd(dp(5));
+                filterRow.addView(chip, chipParams);
+                overlayFilters.add(chip);
+            }
+            LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(-1, -2);
+            filterParams.bottomMargin = dp(6);
+            addView(filterRow, filterParams);
+
             list = new ListView(getContext());
             list.setSelector(new ColorDrawable(Color.TRANSPARENT));
             list.setDivider(new ColorDrawable(style.surface));
             list.setDividerHeight(dp(3));
             list.setItemsCanFocus(true);
             adapter = new BaseAdapter() {
-                @Override public int getCount() { return model.records.size(); }
-                @Override public LedgerReview.Row getItem(int position) { return model.records.get(position); }
+                @Override public int getCount() { return visibleRecords.size(); }
+                @Override public LedgerReview.Row getItem(int position) { return visibleRecords.get(position); }
                 @Override public long getItemId(int position) { return position; }
                 // The card and checkbox own their touch targets.
                 @Override public boolean areAllItemsEnabled() { return false; }
@@ -481,7 +537,50 @@ final class ReviewPanel extends ListView {
             };
             list.setAdapter(adapter);
             addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+            clearSearch.setOnClickListener(v -> searchInput.setText(""));
+            searchInput.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) {
+                    clearSearch.setVisibility(s.length() > 0 ? VISIBLE : GONE);
+                    applyOverlayFilter();
+                }
+            });
+            applyOverlayFilter();
             updateToolbar();
+        }
+
+        private void applyOverlayFilter() {
+            String query = searchInput.getText().toString().trim().toLowerCase(Locale.ROOT);
+            boolean all = "all".equals(overlayFilter);
+            for (int i = 0; i < overlayFilters.size(); i++) {
+                boolean active = KEYS[i].equals(overlayFilter);
+                TextView chip = overlayFilters.get(i);
+                chip.setBackground(style.ripple(style.rounded(active ? style.selected : style.surface,
+                        style.stroke, LedgerStyle.CONTROL_RADIUS), LedgerStyle.CONTROL_RADIUS));
+                chip.setTextColor(active ? style.primary : style.muted);
+                chip.setSelected(active);
+            }
+            visibleRecords.clear();
+            for (LedgerReview.Row row : model.records) {
+                if (!all && !overlayFilter.equals(row.filter)) continue;
+                if (!query.isEmpty() && !matchesRow(row, query)) continue;
+                visibleRecords.add(row);
+            }
+            totalCount.setText(all && query.isEmpty() ? visibleRecords.size() + " 笔"
+                    : visibleRecords.size() + " / " + model.records.size() + " 笔");
+            if (adapter != null) adapter.notifyDataSetChanged();
+        }
+
+        private boolean matchesRow(LedgerReview.Row row, String query) {
+            return containsLower(row.type, query) || containsLower(row.amount, query)
+                    || containsLower(row.received, query) || containsLower(row.people, query)
+                    || containsLower(row.split, query) || containsLower(row.note, query)
+                    || containsLower(ExpenseCategory.visibleNote(row.note), query);
+        }
+
+        private boolean containsLower(String value, String query) {
+            return value != null && !value.isEmpty() && value.toLowerCase(Locale.ROOT).contains(query);
         }
 
         private LinearLayout recordsToolbar(LinearLayout controls) {
@@ -585,6 +684,10 @@ final class ReviewPanel extends ListView {
         }
 
         void restore(RecordsOverlay previous) {
+            overlayFilter = previous.overlayFilter;
+            CharSequence prevQuery = previous.searchInput.getText();
+            if (prevQuery.length() > 0) searchInput.setText(prevQuery);
+            else applyOverlayFilter();
             if (previous.selecting && !model.records.isEmpty()) {
                 selecting = true;
                 for (LedgerReview.Row record : model.records)
@@ -596,13 +699,13 @@ final class ReviewPanel extends ListView {
             View first = previous.list.getChildAt(0);
             if (position == 0 || first == null || position >= previous.list.getCount()) return;
             LedgerReview.Row anchor = (LedgerReview.Row) previous.list.getItemAtPosition(position);
-            for (int i = 0; i < model.records.size(); i++) {
-                if (model.records.get(i).id.equals(anchor.id)) {
+            for (int i = 0; i < visibleRecords.size(); i++) {
+                if (visibleRecords.get(i).id.equals(anchor.id)) {
                     list.setSelectionFromTop(i, first.getTop());
                     return;
                 }
             }
-            if (!model.records.isEmpty()) list.setSelectionFromTop(Math.min(position, model.records.size() - 1), first.getTop());
+            if (!visibleRecords.isEmpty()) list.setSelectionFromTop(Math.min(position, visibleRecords.size() - 1), first.getTop());
         }
 
         @Override protected void onDetachedFromWindow() {

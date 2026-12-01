@@ -230,7 +230,8 @@ Ride Ledger 是一款在离线、弱网、户外骑行与小队出行场景下�
 
 ### Inputs & Fields
 - 默认使用无框底线风格（`style.input()`）：`16sp` `ink` 文字、`hint` 占位色、未聚焦 `fieldLine` 下划线、聚焦切换 `primary` 下划线，必须通过 `caption.setLabelFor(field.getId())` 绑定标签。
-- **金额输入框**：统一使用 `FormInput.AmountField`（启用 `tnum` 等宽数字并禁用系统软键盘），配合 `FormInput.next()` / `FormInput.done()` 串联焦点；获取焦点时在屏幕底部唤起内置 `LedgerKeyboard` 4×4 数字键盘（含 `00`、`000`、`⌫` 长按清空、`⌄` 收起及 `下一项/完成` 主键）。
+- **金额输入框**：统一使用 `FormInput.AmountField`（启用 `tnum` 等宽数字并禁用系统软键盘），配合 `FormInput.next()` / `FormInput.done()` 串联焦点；获取焦点时在屏幕底部唤起内置 `LedgerKeyboard` 4×4 数字键盘（含顶部 `+` / `-` / `=` 算式计算条、`00`、`000`、`⌫` 长按清空、`⌄` 收起及 `下一项/完成` 主键）。
+- **全部旅行记录检索（`RecordsOverlay`）**：顶部包含实时关键字搜索框（过滤备注、成员、金额）与四态分类筛选条（全部 / 共同支出 / 现金入账 / 换汇记录），支持多选删除、文本/CSV 日志导出与加密校验备份导出；我的旅行页提供「导入账本备份」「管理席位（换机重绑）」「清理小票缓存」管理入口。
 - **货币输入框**：统一使用 `FormInput.CurrencyField`（ASCII 字母过滤 + 自动大写 + 3 位长度限制，`Locale.US` 提示），获取焦点时在同一容器内无跳动切换为内置大写英文 QWERTY 键盘（`Q–P` / `A–L` / `Z–M` + `⌫` + `清空` + `⌄` + `下一项/完成`），取代旧版 `AmountShortcuts`。
 - 备注输入框（`NoteInput`）将右侧分类菜单（交通/住宿/餐食）与底部最近 5 条历史弹窗融合在单一下划线输入域内，右侧紧邻 `48dp` 圆形小票拍照/缩略图按钮。
 

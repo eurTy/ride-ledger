@@ -7,14 +7,12 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -28,19 +26,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
-import java.io.OutputStream;
-import java.io.OutputStreamWriter;
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -62,8 +56,7 @@ public final class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable dismissUndo;
     private View recordsOverlay;
-    private String exportTripId;
-    private ExportFormat exportFormat = ExportFormat.TEXT;
+    private LedgerBackupCoordinator backupCoordinator;
     private boolean deletingRecords;
     private ReviewPanel reviewPanel;
     private SyncDetailsDialog syncDetails;
@@ -92,7 +85,6 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_TEAM = 74;
     private static final int REQUEST_STARTUP_PERMISSIONS = 75;
     private static final int REQUEST_BACKGROUND_BLUETOOTH = 76;
-    private static final int REQUEST_EXPORT = 77;
     private static final String BACKGROUND_BLUETOOTH_PROMPTED = "background_bluetooth_prompted";
     private boolean startupPermissionsInFlight;
     static final String STARTUP_PERMISSIONS_REQUESTED = "startup_permissions_requested";
@@ -124,9 +116,9 @@ public final class MainActivity extends Activity {
         forms = new LedgerForms(this, ledgerActions, currencyHistory, noteHistory, receipts, reviewReader,
                 trip -> afterSave(trip, false), this::error);
         tripReports = new TripReports(this, store, reviewReader, forms);
+        backupCoordinator = new LedgerBackupCoordinator(this, style, store, this::selectTrip, this::toast, this::error);
         startupPermissionsInFlight = state != null && state.getBoolean("startupPermissionsInFlight");
-        exportTripId = state == null ? null : state.getString("exportTripId");
-        if (state != null) exportFormat = ExportFormat.valueOf(state.getString("exportFormat", ExportFormat.TEXT.name()));
+        backupCoordinator.restoreState(state);
         restoredReportTripId = state == null ? null : state.getString("reportTripId");
         currentTripId = uiPrefs.getString("last_trip", null);
         if (currentTripId == null || store.getTrip(currentTripId) == null) {
@@ -224,8 +216,7 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("startupPermissionsInFlight", startupPermissionsInFlight);
-        state.putString("exportTripId", exportTripId);
-        state.putString("exportFormat", exportFormat.name());
+        backupCoordinator.saveState(state);
         state.putString("reportTripId", tripReports.openTripId());
         state.putInt("screen", screen);
         state.putString("recordFilter", recordFilter);
@@ -486,6 +477,19 @@ public final class MainActivity extends Activity {
                 "还没有旅行账本", "新建小队旅行，或使用同伴的邀请二维码加入。", null, null), fullMargin());
         for (LedgerStore.Trip trip : trips) addTripCard(body, trip);
         LedgerStore.Trip current = currentTripId == null ? null : store.getTrip(currentTripId);
+        section(body, "备份与存储");
+        Button importBackup = button("导入账本备份", () -> backupCoordinator.chooseImportBackup());
+        if (current != null && current.team != null && current.people() > 1 && store.teamReady(current) &&
+                current.team.issuer.equals(PeerIdentity.deviceId(this))) {
+            row(body, importBackup, button("管理席位", () -> manageSeats(current)));
+        } else {
+            body.addView(importBackup, fullMargin());
+        }
+        long photoBytes = current == null ? 0L : store.receipts.localPhotoBytes(current.id);
+        if (photoBytes > 0) {
+            body.addView(button("清理小票缓存（" + formatBytes(photoBytes) + "）",
+                    () -> confirmClearReceiptCache(current, photoBytes)), fullMargin());
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             section(body, "同行与同步");
             Button join = button("加入小队旅行", () -> openTeam(TeamSetupActivity.JOIN, null));
@@ -497,6 +501,64 @@ public final class MainActivity extends Activity {
                 updateSync();
             }
         }
+    }
+
+    private void manageSeats(LedgerStore.Trip trip) {
+        try {
+            JSONArray seats = store.teamSeats(trip.id);
+            List<Integer> occupiedSlots = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            for (int i = 0; i < seats.length(); i++) {
+                JSONObject seat = seats.getJSONObject(i);
+                int slot = seat.optInt("seat", -1);
+                if (slot <= 0) continue;
+                String member = seat.optString("member");
+                String label = trip.nameOf(member) + "（席位 " + (slot + 1) + "）";
+                occupiedSlots.add(slot);
+                labels.add(label);
+            }
+            if (occupiedSlots.isEmpty()) {
+                toast("暂无已登记的队友席位");
+                return;
+            }
+            AlertDialog picker = new AlertDialog.Builder(this).setTitle("释放队友席位（换机重绑）")
+                    .setItems(labels.toArray(new String[0]), (dialog, index) -> confirmReleaseSeat(trip, occupiedSlots.get(index), labels.get(index)))
+                    .setNegativeButton("关闭", null).show();
+            style.alertActions(picker, LedgerStyle.Action.OUTLINE);
+        } catch (JSONException failure) {
+            error(failure);
+        }
+    }
+
+    private void confirmReleaseSeat(LedgerStore.Trip trip, int seatIndex, String label) {
+        AlertDialog confirm = new AlertDialog.Builder(this).setTitle("释放 " + label + "？")
+                .setMessage("释放后原设备将退出同步，队友可使用新手机重新扫码或加入并接管该席位，已有账目会保留。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认释放", (d, w) -> {
+                    if (store.releaseSeat(trip, seatIndex)) {
+                        toast("已释放席位，可重新邀请加入");
+                        render();
+                    }
+                }).show();
+        style.alertActions(confirm, LedgerStyle.Action.DANGER);
+    }
+
+    private void confirmClearReceiptCache(LedgerStore.Trip trip, long bytes) {
+        AlertDialog confirm = new AlertDialog.Builder(this).setTitle("清理本机小票图片缓存？")
+                .setMessage("将释放 " + formatBytes(bytes) + " 本地空间，所有文字账目流水与结算均完整保留。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认清理", (d, w) -> {
+                    int cleared = store.receipts.clearLocalPhotos(trip.id);
+                    toast(cleared > 0 ? "已清理 " + cleared + " 张本地小票图片" : "没有可清理的缓存");
+                    render();
+                }).show();
+        style.alertActions(confirm, LedgerStyle.Action.DANGER);
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     private Button tripReportAction(LedgerStore.Trip trip) {
@@ -647,8 +709,7 @@ public final class MainActivity extends Activity {
         body.setPadding(inset, 0, inset, dp(LedgerStyle.CONTROL_GAP));
         TextView quickLabel = style.text("快速记账", LedgerStyle.CAPTION, style.muted);
         quickLabel.setPadding(0, dp(6), 0, dp(6));
-        boolean multipleTrips = store.trips().size() > 1;
-        body.addView(style.tripTitleRow(trip.name, quickLabel, multipleTrips ? this::showTripSwitcher : null), fullMargin());
+        body.addView(style.tripTitleRow(trip.name, quickLabel), fullMargin());
         if (!store.teamReady(trip)) {
             waitingForTeam(body);
             return;
@@ -762,8 +823,6 @@ public final class MainActivity extends Activity {
                 updateSync();
             }
             @Override public void convertSettlement() { forms.showSettlement(trip, review); }
-            @Override public boolean canSwitchTrip() { return store.trips().size() > 1; }
-            @Override public void switchTrip(View anchor) { showTripSwitcher(anchor); }
             @Override public void openQuickEntry() {
                 animateTabTransition = true;
                 screen = QUICK;
@@ -803,7 +862,7 @@ public final class MainActivity extends Activity {
 
     private void openRecords(LedgerStore.Trip trip, LedgerReview review) {
         if (reviewContent == null || recordsOverlay != null) return;
-        recordsOverlay = reviewPanel.allRecords(this::closeRecords, () -> chooseExportFormat(trip, review.hasReceipts));
+        recordsOverlay = reviewPanel.allRecords(this::closeRecords, () -> backupCoordinator.chooseExportFormat(trip, review.hasReceipts));
         reviewPanel.setVisibility(View.INVISIBLE);
         reviewContent.addView(recordsOverlay, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -813,115 +872,6 @@ public final class MainActivity extends Activity {
         recordsOverlay = null;
         reviewPanel.recordsClosed();
         reviewPanel.setVisibility(View.VISIBLE);
-    }
-
-    private enum ExportFormat {
-        TEXT("旅行日志（文本）", "text/plain", "-旅行日志.txt"),
-        CSV("旅行日志（CSV）", "text/csv", "-旅行日志.csv"),
-        BACKUP("账本备份", "text/plain", ".rlbackup.txt"),
-        ARCHIVE("账本备份（含小票）", "application/zip", ".rlbackup.zip");
-
-        final String label, mime, suffix;
-
-        ExportFormat(String label, String mime, String suffix) {
-            this.label = label;
-            this.mime = mime;
-            this.suffix = suffix;
-        }
-    }
-
-    private void chooseExportFormat(LedgerStore.Trip trip, boolean hasReceipts) {
-        ExportFormat backup = hasReceipts ? ExportFormat.ARCHIVE : ExportFormat.BACKUP;
-        ExportFormat[] formats = {ExportFormat.TEXT, ExportFormat.CSV, backup};
-        AlertDialog options = new AlertDialog.Builder(this).setTitle("导出")
-                .setItems(new String[]{formats[0].label, formats[1].label, formats[2].label},
-                        (dialog, choice) -> chooseExportFile(trip, formats[choice]))
-                .setNegativeButton("取消", null).show();
-        style.alertActions(options, LedgerStyle.Action.OUTLINE);
-    }
-
-    private void chooseExportFile(LedgerStore.Trip trip, ExportFormat format) {
-        String name = trip.name.replace('/', '_').replace('\\', '_');
-        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(format.mime).putExtra(Intent.EXTRA_TITLE, name + format.suffix);
-        exportTripId = trip.id;
-        exportFormat = format;
-        try { startActivityForResult(intent, REQUEST_EXPORT); }
-        catch (android.content.ActivityNotFoundException error) {
-            exportTripId = null;
-            exportFormat = ExportFormat.TEXT;
-            toast("系统文件选择器不可用");
-        }
-    }
-
-    private void exportRecords(Uri destination, String tripId, ExportFormat selected) {
-        new Thread(() -> {
-            String status;
-            try {
-                ExportFormat format = selected;
-                if (format == ExportFormat.TEXT) {
-                    String name = exportFileName(destination);
-                    if (LedgerBackup.isArchiveName(name)) format = ExportFormat.ARCHIVE;
-                    else if (LedgerBackup.isBackupName(name)) format = ExportFormat.BACKUP;
-                }
-                if (format == ExportFormat.ARCHIVE) {
-                    LedgerStore.Snapshot snapshot = store.snapshotWithReceipts(tripId);
-                    if (snapshot.trip == null) throw new IOException("旅行不存在");
-                    writeReceiptBackup(destination, snapshot);
-                    status = snapshot.receipts.stream().anyMatch(entry -> !entry.digest.isEmpty() && !entry.available)
-                            ? "已备份，部分图片待同步" : "账本备份已保存";
-                } else if (format == ExportFormat.BACKUP) {
-                    LedgerStore.Snapshot snapshot = store.snapshot(tripId);
-                    if (snapshot.trip == null) throw new IOException("旅行不存在");
-                    try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
-                        if (stream == null) throw new IOException("无法打开文件");
-                        LedgerBackup.write(stream, snapshot);
-                    }
-                    status = "账本备份已保存";
-                } else {
-                    writeVisibleRecords(destination, tripId, format);
-                    status = "旅行日志已导出";
-                }
-            } catch (Exception error) { status = "导出失败，请重试"; }
-            String message = status;
-            runOnUiThread(() -> { if (!isDestroyed()) toast(message); });
-        }, "ledger-export").start();
-    }
-
-    private void writeReceiptBackup(Uri destination, LedgerStore.Snapshot snapshot) throws Exception {
-        File archive = File.createTempFile("ledger-backup-", ".zip", getCacheDir());
-        try {
-            LedgerBackup.writeArchive(new FileOutputStream(archive), snapshot, store.receipts);
-            try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
-                if (stream == null) throw new IOException("无法打开文件");
-                Files.copy(archive.toPath(), stream);
-            }
-        } finally { archive.delete(); }
-    }
-
-    private String exportFileName(Uri destination) {
-        try (Cursor cursor = getContentResolver().query(destination, new String[]{OpenableColumns.DISPLAY_NAME},
-                null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (name >= 0) return cursor.getString(name);
-            }
-        } catch (RuntimeException ignored) { }
-        return destination.getLastPathSegment();
-    }
-
-    private void writeVisibleRecords(Uri destination, String tripId, ExportFormat format)
-            throws IOException, org.json.JSONException {
-        LedgerStore.Snapshot snapshot = store.snapshotWithReceipts(tripId);
-        if (snapshot.trip == null) throw new IOException("旅行不存在");
-        LedgerReport report = format == ExportFormat.TEXT ? LedgerReport.from(snapshot) : null;
-        try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
-            if (stream == null) throw new IOException("无法打开文件");
-            try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8))) {
-                if (report == null) LedgerCsv.write(writer, snapshot);
-                else report.write(writer);
-            }
-        }
     }
 
     private void afterSave(LedgerStore.Trip trip, boolean resetQuickEntry) {
@@ -956,22 +906,6 @@ public final class MainActivity extends Activity {
             if (saved != null) showUndoBanner(saved);
             else toast("已记账");
         }
-    }
-
-    private void showTripSwitcher(View anchor) {
-        List<LedgerStore.Trip> trips = store.trips();
-        if (trips.size() <= 1) return;
-        List<String> names = new ArrayList<>();
-        int currentIndex = -1;
-        for (int i = 0; i < trips.size(); i++) {
-            LedgerStore.Trip trip = trips.get(i);
-            names.add(trip.name);
-            if (trip.id.equals(currentTripId)) currentIndex = i;
-        }
-        style.showChoices(anchor, names, currentIndex, index -> {
-            LedgerStore.Trip chosen = trips.get(index);
-            if (!chosen.id.equals(currentTripId)) selectTrip(chosen);
-        });
     }
 
     private void showUndoBanner(QuickEntryDrafts.LastSaved saved) {
@@ -1028,15 +962,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (receipts.activityResult(request, result, data)) return;
-        if (request == REQUEST_EXPORT) {
-            String tripId = exportTripId;
-            ExportFormat format = exportFormat;
-            exportTripId = null;
-            exportFormat = ExportFormat.TEXT;
-            if (tripId != null && result == RESULT_OK && data != null && data.getData() != null)
-                exportRecords(data.getData(), tripId, format);
-            return;
-        }
+        if (backupCoordinator.activityResult(request, result, data)) return;
         if (request != REQUEST_TEAM) return;
         LedgerStore.Trip trip = result == RESULT_OK && data != null ? store.getTrip(data.getStringExtra(TeamSetupActivity.TRIP)) : null;
         if (trip != null) selectTrip(trip);

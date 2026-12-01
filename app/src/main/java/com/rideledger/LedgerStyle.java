@@ -35,7 +35,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -247,37 +246,12 @@ final class LedgerStyle {
     }
 
     LinearLayout tripTitleRow(String name, View trailing) {
-        return tripTitleRow(name, trailing, null);
-    }
-
-    LinearLayout tripTitleRow(String name, View trailing, Consumer<View> onTitleClick) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBaselineAligned(false);
         row.setPadding(0, dp(18), 0, 0);
-        CharSequence label = name;
-        if (onTitleClick != null) {
-            SpannableStringBuilder builder = new SpannableStringBuilder(name);
-            int start = builder.length();
-            builder.append(" ⌄");
-            builder.setSpan(new ForegroundColorSpan(muted), start, builder.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            label = builder;
-        }
-        TextView heading = heading(label, 28);
-        if (onTitleClick != null) {
-            heading.setMinHeight(dp(CONTROL_HEIGHT));
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(dp(4), dp(CONTROL_GAP), dp(8), dp(CONTROL_GAP));
-            heading.setBackground(ripple(null, CONTROL_RADIUS));
-            heading.setFocusable(true);
-            heading.setContentDescription(name + "，点击切换旅行");
-            heading.setOnClickListener(v -> {
-                hapticTick(v);
-                onTitleClick.accept(v);
-            });
-        } else {
-            heading.setPadding(0, dp(CONTROL_GAP), 0, dp(CONTROL_GAP));
-        }
+        TextView heading = heading(name, 28);
+        heading.setPadding(0, dp(CONTROL_GAP), 0, dp(CONTROL_GAP));
         LinearLayout.LayoutParams titleWidth = new LinearLayout.LayoutParams(0, -2, 1);
         titleWidth.gravity = Gravity.TOP;
         row.addView(heading, titleWidth);

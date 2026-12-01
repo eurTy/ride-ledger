@@ -103,6 +103,39 @@ final class LedgerReceipts {
         }
     }
 
+    long localPhotoBytes(String tripId) {
+        synchronized (store) {
+            try (Cursor cursor = store.getReadableDatabase().rawQuery(
+                    "SELECT COALESCE(SUM(COALESCE(LENGTH(photo),0) + COALESCE(LENGTH(thumb),0)), 0) FROM receipts WHERE trip_id=?",
+                    new String[]{tripId})) {
+                return cursor.moveToFirst() ? cursor.getLong(0) : 0L;
+            }
+        }
+    }
+
+    int clearLocalPhotos(String tripId) {
+        synchronized (store) {
+            ContentValues values = new ContentValues();
+            values.putNull("photo");
+            values.putNull("thumb");
+            return store.getWritableDatabase().update("receipts", values,
+                    "trip_id=? AND (photo IS NOT NULL OR thumb IS NOT NULL)", new String[]{tripId});
+        }
+    }
+
+    void restoreImported(SQLiteDatabase db, String tripId, String eventId, Entry entry, byte[] photo) {
+        ReceiptImage decoded = null;
+        if (photo != null) {
+            try {
+                decoded = ReceiptImage.fromJpeg(photo);
+                if (!entry.digest.isEmpty() && !entry.digest.equals(decoded.digest)) decoded = null;
+            } catch (Exception ignored) { decoded = null; }
+        }
+        Entry restored = new Entry(eventId, entry.version, entry.digest, decoded != null, 0);
+        replace(db, tripId, restored);
+        if (decoded != null) putImage(db, tripId, restored, decoded);
+    }
+
     boolean change(String tripId, String eventId, ReceiptImage image) {
         synchronized (store) {
             SQLiteDatabase db = store.getWritableDatabase();

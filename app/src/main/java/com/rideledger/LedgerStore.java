@@ -761,6 +761,105 @@ final class LedgerStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
+    synchronized boolean releaseSeat(Trip trip, int seatIndex) {
+        if (trip == null || trip.team == null || seatIndex <= 0 ||
+                !trip.team.issuer.equals(PeerIdentity.deviceId(context))) {
+            return false;
+        }
+        SQLiteDatabase db = getWritableDatabase();
+        String releasedDevice = null;
+        try (Cursor c = db.rawQuery("SELECT device_id FROM team_seats WHERE trip_id=? AND seat=?",
+                new String[]{trip.id, Integer.toString(seatIndex)})) {
+            if (c.moveToFirst()) releasedDevice = c.getString(0);
+        }
+        if (releasedDevice == null) return false;
+        db.beginTransaction();
+        try {
+            int deleted = db.delete("team_seats", "trip_id=? AND seat=?",
+                    new String[]{trip.id, Integer.toString(seatIndex)});
+            db.delete("journal_cursors", "trip_id=? AND peer=?", new String[]{trip.id, releasedDevice});
+            db.setTransactionSuccessful();
+            return deleted > 0;
+        } finally { db.endTransaction(); }
+    }
+
+    synchronized Trip importBackup(LedgerBackup.ParsedBackup backup) throws Exception {
+        String name = backup.tripName == null ? "" : backup.tripName.trim();
+        if (name.isEmpty()) name = "导入的旅行";
+        if (name.length() > 80) name = name.substring(0, 80);
+
+        List<String> members = new ArrayList<>();
+        for (int i = 0; i < backup.memberNames.size() && i < Team.MAX_DEVICES; i++) {
+            String candidate = backup.memberNames.get(i).trim();
+            if (!candidate.isEmpty()) members.add(candidate.length() > 30 ? candidate.substring(0, 30) : candidate);
+        }
+        if (members.isEmpty()) members.add("我");
+
+        Map<String, String> memberMap = new HashMap<>();
+        for (int i = 0; i < members.size() && i < backup.memberIds.size(); i++) {
+            memberMap.put(backup.memberIds.get(i), "m" + (i + 1));
+        }
+
+        Team.Identity identity = Team.Identity.load(context);
+        String newTripId = UUID.randomUUID().toString();
+        Team team = new Team(newTripId, identity.deviceId, identity.key, members);
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        String localPerson = memberMap.getOrDefault(backup.localMember, team.member(0));
+        if (team.index(localPerson) < 0) localPerson = team.member(0);
+        Trip trip = new Trip(newTripId, name, "", "", Team.encode(key), localPerson, team);
+
+        int localSeat = Math.max(0, team.index(localPerson));
+        JSONObject grant = team.grant(identity, identity.deviceId, identity.key, localPerson, localSeat, members.get(localSeat));
+
+        Map<String, String> eventIdMap = new HashMap<>();
+        for (Event old : backup.events) {
+            String mapped = UUID.nameUUIDFromBytes((newTripId + ":" + old.id).getBytes(StandardCharsets.UTF_8)).toString();
+            eventIdMap.put(old.id, mapped);
+        }
+
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            saveTrip(trip);
+            saveSeat(db, trip, grant);
+            for (Event old : backup.events) {
+                String newId = eventIdMap.get(old.id);
+                JSONObject data = new JSONObject(old.data.toString());
+                if (("edit".equals(old.kind) || "delete".equals(old.kind)) && data.has("target")) {
+                    String target = data.optString("target");
+                    if (eventIdMap.containsKey(target)) data.put("target", eventIdMap.get(target));
+                }
+                if ("edit".equals(old.kind) && data.has("parents")) {
+                    JSONObject parents = data.optJSONObject("parents");
+                    if (parents != null) {
+                        for (String part : new String[]{"financial", "note"}) {
+                            JSONArray arr = parents.optJSONArray(part);
+                            if (arr != null) {
+                                JSONArray remapped = new JSONArray();
+                                for (int k = 0; k < arr.length(); k++) {
+                                    String parentId = arr.optString(k);
+                                    remapped.put(eventIdMap.getOrDefault(parentId, parentId));
+                                }
+                                parents.put(part, remapped);
+                            }
+                        }
+                    }
+                }
+                Event remappedEvent = new Event(newId, newTripId, old.kind, old.at, data);
+                writeEvent(db, trip, remappedEvent, WriteMode.LOCAL, null, 0);
+            }
+            for (Map.Entry<String, LedgerBackup.ParsedReceipt> entry : backup.receipts.entrySet()) {
+                String newEventId = eventIdMap.get(entry.getKey());
+                if (newEventId == null) continue;
+                LedgerBackup.ParsedReceipt r = entry.getValue();
+                receipts.restoreImported(db, newTripId, newEventId, r.entry, r.photo);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+        return getTrip(newTripId);
+    }
+
     private Trip readTrip(Cursor c) {
         try {
             Team team = c.getString(6).isEmpty() ? null : Team.parse(new JSONObject(c.getString(6)));
