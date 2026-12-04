@@ -150,13 +150,17 @@ final class LedgerReview {
                     String code = d.getString("currency");
                     ExpensePayments payments = ExpensePayments.read(d);
                     type = expenseType(mode, payments.isMultiple());
-                    amount = Money.format(d.getLong("amount"), code);
+                    amount = payments.isMultiCurrency() ? payments.formattedTotal() : Money.format(d.getLong("amount"), code);
                     if (payments.isMultiple()) {
                         List<String> paid = new ArrayList<>();
                         for (int i = 0; i < trip.people(); i++) {
                             String member = trip.member(i);
                             long value = payments.minor(member);
-                            if (value > 0) paid.add(trip.nameOf(member) + " " + Money.amountText(value, code));
+                            if (value > 0) {
+                                String mCur = payments.currencyOf(member, code);
+                                String txt = Money.amountText(value, mCur) + (payments.isMultiCurrency() ? " " + mCur : "");
+                                paid.add(trip.nameOf(member) + " " + txt);
+                            }
                         }
                         people = "实付 " + String.join(" · ", paid);
                         export = type + " " + amount + " · " + people;

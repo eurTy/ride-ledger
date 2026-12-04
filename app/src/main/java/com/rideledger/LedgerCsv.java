@@ -90,14 +90,34 @@ final class LedgerCsv {
         }
 
         String receiptState = receipt == null ? "" : receipt.available ? "有小票" : "图片待接收";
+        boolean multiCur = payments != null && payments.isMultiCurrency();
+        String csvCurrency = multiCur ? String.join("+", payments.totalsByCurrency().keySet()) : currency;
+        String csvAmount = multiCur ? payments.formattedTotal() : Money.amountText(amount, currency);
         List<String> cells = new ArrayList<>(Arrays.asList(clock.format(new Date(event.at)), type, category,
-                safeText(currency), Money.amountText(amount, currency), safeText(payer), safeText(recipient),
+                safeText(csvCurrency), csvAmount, safeText(payer), safeText(recipient),
                 safeText(handler), safeText(receivedCurrency), receivedAmount, safeText(note), receiptState,
                 event.conflicted() ? "有" : ""));
         for (int i = 0; i < members.size(); i++) {
             String member = members.get(i);
-            cells.add(payments == null ? "" : Money.amountText(payments.minor(member), currency));
-            cells.add(payments == null ? "" : Money.amountText(LedgerReport.share(trip, data, member, i), currency));
+            if (payments == null) {
+                cells.add("");
+                cells.add("");
+            } else if (multiCur) {
+                long paidVal = payments.minor(member);
+                String paidCur = payments.currencyOf(member, currency);
+                cells.add(paidVal == 0 ? "" : Money.amountText(paidVal, paidCur) + " " + paidCur);
+                JSONObject sharesObj = data.optJSONObject("shares");
+                List<String> shareParts = new ArrayList<>();
+                for (String cur : payments.totalsByCurrency().keySet()) {
+                    JSONObject curShares = sharesObj == null ? null : sharesObj.optJSONObject(cur);
+                    long sv = curShares == null ? 0 : curShares.optLong(member);
+                    if (sv > 0) shareParts.add(Money.amountText(sv, cur) + " " + cur);
+                }
+                cells.add(String.join(" + ", shareParts));
+            } else {
+                cells.add(Money.amountText(payments.minor(member), currency));
+                cells.add(Money.amountText(LedgerReport.share(trip, data, member, i), currency));
+            }
         }
         return cells;
     }

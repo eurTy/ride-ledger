@@ -79,18 +79,38 @@ final class LedgerTotals {
                 changes.add(summary.teamCash.computeIfAbsent(d.getString("person"), id -> new HashMap<>()), currency, amount);
                 break;
             case "expense": {
-                changes.add(summary.spent, currency, amount);
-                for (Map.Entry<String, Long> payment : ExpensePayments.read(d).amounts().entrySet()) {
+                ExpensePayments payments = ExpensePayments.read(d);
+                if (payments.isMultiCurrency()) {
+                    for (Map.Entry<String, Long> curTotal : payments.totalsByCurrency().entrySet())
+                        changes.add(summary.spent, curTotal.getKey(), curTotal.getValue());
+                } else {
+                    changes.add(summary.spent, currency, amount);
+                }
+                for (Map.Entry<String, ExpensePayments.Entry> payment : payments.entries().entrySet()) {
                     String member = payment.getKey();
-                    long paid = payment.getValue();
-                    changes.add(summary.teamCash.computeIfAbsent(member, id -> new HashMap<>()), currency, -paid);
-                    changes.add(summary.teamNet.computeIfAbsent(member, id -> new HashMap<>()), currency, paid);
+                    long paid = payment.getValue().amount;
+                    String payCur = payment.getValue().currency.isEmpty() ? currency : payment.getValue().currency;
+                    changes.add(summary.teamCash.computeIfAbsent(member, id -> new HashMap<>()), payCur, -paid);
+                    changes.add(summary.teamNet.computeIfAbsent(member, id -> new HashMap<>()), payCur, paid);
                 }
                 JSONObject shares = d.getJSONObject("shares");
-                java.util.Iterator<String> keys = shares.keys();
-                while (keys.hasNext()) {
-                    String member = keys.next();
-                    changes.add(summary.teamNet.computeIfAbsent(member, id -> new HashMap<>()), currency, -shares.getLong(member));
+                if (payments.isMultiCurrency()) {
+                    java.util.Iterator<String> curs = shares.keys();
+                    while (curs.hasNext()) {
+                        String cur = curs.next();
+                        JSONObject curShares = shares.getJSONObject(cur);
+                        java.util.Iterator<String> keys = curShares.keys();
+                        while (keys.hasNext()) {
+                            String member = keys.next();
+                            changes.add(summary.teamNet.computeIfAbsent(member, id -> new HashMap<>()), cur, -curShares.getLong(member));
+                        }
+                    }
+                } else {
+                    java.util.Iterator<String> keys = shares.keys();
+                    while (keys.hasNext()) {
+                        String member = keys.next();
+                        changes.add(summary.teamNet.computeIfAbsent(member, id -> new HashMap<>()), currency, -shares.getLong(member));
+                    }
                 }
                 break;
             }

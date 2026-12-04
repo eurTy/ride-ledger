@@ -160,7 +160,7 @@ final class ReceiptUi {
         String hint = attached ? "查看小票，长按管理" : "拍照添加小票，长按从相册选择";
         button.setContentDescription(hint);
         button.setTooltipText(hint);
-        button.setBackground(style.rounded(attached ? style.surface : style.soft, 0, CAMERA_BUTTON_RADIUS));
+        button.setBackground(style.rounded(attached ? style.surface : Color.TRANSPARENT, 0, CAMERA_BUTTON_RADIUS));
         button.setForeground(style.ripple(style.rounded(Color.TRANSPARENT, attached ? style.primary : style.stroke,
                 CAMERA_BUTTON_RADIUS), CAMERA_BUTTON_RADIUS));
         button.showCamera();

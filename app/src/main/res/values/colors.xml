@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ride_ledger_icon_background">#123D31</color>
-    <color name="ledger_page">#F4F1EA</color>
-    <color name="ledger_page_glow">#EAE3D5</color>
+    <color name="ledger_page">#ECF0ED</color>
+    <color name="ledger_page_glow">#E2E8E3</color>
     <color name="ledger_surface">#FFFDF9</color>
     <color name="ledger_ink">#29332D</color>
     <color name="ledger_title">#154B3C</color>

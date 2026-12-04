@@ -19,6 +19,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -31,13 +33,10 @@ final class QuickEntryPanel extends LinearLayout {
     private LedgerStore.Trip trip;
     private final FrameLayout amountArea;
     private final LinearLayout entryCard, cashCard, amountRow, amountBox, currencyBox;
-    private final LinearLayout paymentControl, cashActions, categoryChips;
+    private final LinearLayout paymentControl, payerRow, splitTrack, cashActions, categoryChips;
     private final HorizontalScrollView categoryScroll;
-    private final View paymentDivider;
-    private final TextView amountCaption, paymentCaption, noteCaption, cashCaption;
-    private final PaymentSummary paymentSummary;
+    private final TextView amountCaption, paymentCaption, payerBadge, splitShared, splitPersonal, splitCustom, noteCaption, cashCaption;
     private final LedgerForms.CurrencyInput currencyInput;
-    private final ImageView paymentIcon;
     private final ImageButton attachment;
     private final Button save;
     private final TextView savingStatus;
@@ -46,7 +45,7 @@ final class QuickEntryPanel extends LinearLayout {
     private final String defaultCurrency, defaultPayer;
     private final boolean defaultPersonal;
     private final Consumer<Boolean> showSubmitting;
-    private boolean personal;
+    private boolean personal, customPending;
     private LedgerActions.CustomSplit custom;
     private ExpensePayments payments;
     private String paymentCurrency = "";
@@ -108,63 +107,126 @@ final class QuickEntryPanel extends LinearLayout {
         if (state != null && state.getStringArray("payments") != null) {
             try {
                 paymentCurrency = Money.code(state.getString("paymentCurrency"));
-                payments = LedgerActions.payments(trip, paymentCurrency, state.getStringArray("payments")).requireMultiple();
+                String[] savedCurs = state.getStringArray("paymentCurrencies");
+                if (savedCurs != null && savedCurs.length == trip.people()) {
+                    payments = LedgerActions.payments(trip, savedCurs, state.getStringArray("payments")).requireMultiple();
+                    paymentCurrency = payments.primaryCurrency();
+                } else {
+                    payments = LedgerActions.payments(trip, paymentCurrency, state.getStringArray("payments")).requireMultiple();
+                }
             } catch (Exception invalid) { showError.accept(invalid); }
         }
-        paymentControl = new LinearLayout(activity);
-        paymentControl.setId(View.generateViewId());
-        paymentControl.setGravity(Gravity.CENTER_VERTICAL);
-        paymentControl.setPadding(0, dp(10), 0, dp(10));
-        paymentControl.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
-        paymentControl.setFocusable(true);
-        LinearLayout summary = new LinearLayout(activity);
-        summary.setOrientation(LinearLayout.VERTICAL);
-        summary.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        paymentControl.addView(summary, new LayoutParams(0, -2, 1));
-        LinearLayout paymentHeader = new LinearLayout(activity);
-        paymentHeader.setOrientation(LinearLayout.HORIZONTAL);
-        paymentHeader.setGravity(Gravity.CENTER_VERTICAL);
-        paymentCaption = style.text("付款与分摊", LedgerStyle.CAPTION, style.muted);
-        paymentCaption.setIncludeFontPadding(false);
-        paymentHeader.addView(paymentCaption, new LayoutParams(-2, -2));
-        summary.addView(paymentHeader, fullWidth(LedgerStyle.ITEM_GAP));
-        paymentSummary = new PaymentSummary();
-        paymentSummary.setTextColor(style.title);
-        paymentSummary.setTypeface(LedgerStyle.MEDIUM);
-        paymentSummary.setMaxLines(2);
-        paymentSummary.setEllipsize(TextUtils.TruncateAt.END);
-        summary.addView(paymentSummary, fullWidth(0));
-        paymentIcon = new ImageView(activity);
-        paymentIcon.setImageResource(R.drawable.ic_ledger_payment_settings);
-        paymentIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        paymentIcon.setPadding(dp(12), dp(12), dp(12), dp(12));
-        paymentIcon.setBackground(style.rounded(style.soft, style.stroke, LedgerStyle.CONTROL_RADIUS));
-        paymentIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LayoutParams settingsSize = new LayoutParams(dp(LedgerStyle.CONTROL_HEIGHT), dp(LedgerStyle.CONTROL_HEIGHT));
-        settingsSize.setMarginStart(dp(10));
-        paymentControl.addView(paymentIcon, settingsSize);
-        entryCard.addView(paymentControl, fullWidth(LedgerStyle.ITEM_GAP));
-        paymentDivider = new View(activity);
-        paymentDivider.setBackgroundColor(style.divider);
-        entryCard.addView(paymentDivider, new LayoutParams(-1, dp(1)));
-        updatePaymentSummary();
-        paymentControl.setOnClickListener(view -> {
+        Consumer<PaymentSplitSheet.Mode> openPaymentSheet = mode -> {
             try {
                 String code = currency.getText().toString();
-                paymentSheet = new PaymentSplitSheet(activity, forms, this.trip, payerId, personal, custom, code,
+                paymentSheet = new PaymentSplitSheet(activity, forms, this.trip, mode, payerId, personal, custom, code,
                         payments, paymentCurrency, selected -> {
                     payerId = selected.payerId;
                     personal = selected.personal;
                     custom = selected.custom;
                     payments = selected.payments;
                     paymentCurrency = selected.currency;
-                    if (payments != null) amount.setText(Money.amountText(payments.total, paymentCurrency));
-                    else if (custom != null) amount.setText(Money.amountText(custom.total, custom.currency));
+                    if (payments != null) {
+                        if (payments.isMultiCurrency()) {
+                            amount.setText(payments.formattedTotal());
+                            custom = null;
+                        } else {
+                            amount.setText(Money.amountText(payments.total, paymentCurrency));
+                        }
+                    } else if (custom != null) amount.setText(Money.amountText(custom.total, custom.currency));
                     updatePaymentSummary();
                 }, showError);
-                paymentSheet.show();
-            } catch (IllegalArgumentException invalid) { showError.accept(invalid); }
+                paymentSheet.show(() -> {
+                    if (customPending) {
+                        customPending = false;
+                        updatePaymentSummary();
+                    }
+                });
+            } catch (IllegalArgumentException invalid) {
+                if (customPending) {
+                    customPending = false;
+                    updatePaymentSummary();
+                }
+                showError.accept(invalid);
+            }
+        };
+        paymentControl = new LinearLayout(activity);
+        paymentControl.setId(View.generateViewId());
+        paymentControl.setOrientation(VERTICAL);
+        paymentControl.setPadding(0, dp(2), 0, dp(2));
+        payerRow = new LinearLayout(activity);
+        payerRow.setOrientation(HORIZONTAL);
+        payerRow.setGravity(Gravity.CENTER_VERTICAL);
+        payerRow.setBaselineAligned(true);
+        payerRow.setFocusable(true);
+        payerRow.setPadding(0, dp(2), 0, dp(2));
+        paymentCaption = style.text("付款人：", LedgerStyle.LABEL, style.muted);
+        paymentCaption.setIncludeFontPadding(false);
+        payerRow.addView(paymentCaption, new LayoutParams(-2, -2));
+        payerBadge = style.text("", LedgerStyle.LABEL, style.title);
+        payerBadge.setTypeface(LedgerStyle.MEDIUM);
+        payerBadge.setIncludeFontPadding(false);
+        payerBadge.setPadding(dp(4), dp(4), dp(8), dp(4));
+        payerBadge.setBackground(style.ripple(null, 8));
+        payerBadge.setMaxLines(1);
+        payerBadge.setEllipsize(TextUtils.TruncateAt.END);
+        LayoutParams badgeParams = new LayoutParams(-2, -2);
+        badgeParams.setMarginStart(dp(2));
+        payerRow.addView(payerBadge, badgeParams);
+        payerRow.setOnClickListener(v -> {
+            LedgerStyle.hapticTick(v);
+            List<String> choices = new ArrayList<>(this.trip.people() + 1);
+            for (int i = 0; i < this.trip.people(); i++) {
+                String m = this.trip.member(i);
+                choices.add(this.trip.nameOf(m) + (m.equals(this.trip.localPerson) ? "（我）" : ""));
+            }
+            if (this.trip.people() > 1) choices.add("多人付款");
+            int selectedIndex = payments != null ? this.trip.people() : Math.max(0, this.trip.indexOf(payerId));
+            style.showChoices(payerBadge, choices, selectedIndex, pos -> {
+                if (pos < this.trip.people()) {
+                    payerId = this.trip.member(pos);
+                    payments = null;
+                    paymentCurrency = "";
+                    updatePaymentSummary();
+                } else {
+                    openPaymentSheet.accept(PaymentSplitSheet.Mode.MULTI_PAYER);
+                }
+            });
         });
+        paymentControl.addView(payerRow, fullWidth(6));
+
+        splitTrack = new LinearLayout(activity);
+        splitTrack.setOrientation(HORIZONTAL);
+        splitTrack.setPadding(dp(3), dp(3), dp(3), dp(3));
+        splitTrack.setBackground(style.rounded(style.soft, 0, 18));
+        splitShared = splitSegment("全员平摊", v -> {
+            LedgerStyle.hapticTick(v);
+            personal = false;
+            custom = null;
+            updatePaymentSummary();
+        });
+        splitPersonal = splitSegment("仅付款人", v -> {
+            LedgerStyle.hapticTick(v);
+            personal = true;
+            custom = null;
+            updatePaymentSummary();
+        });
+        splitCustom = splitSegment("自定义", v -> {
+            LedgerStyle.hapticTick(v);
+            if (payments != null && payments.isMultiCurrency()) {
+                showError.accept(new IllegalArgumentException("多币种多人付款暂不支持自定义分摊，请选择全员平摊或各自承担"));
+                return;
+            }
+            customPending = true;
+            updatePaymentSummary();
+            openPaymentSheet.accept(PaymentSplitSheet.Mode.CUSTOM_SPLIT);
+        });
+        splitTrack.addView(splitShared, new LayoutParams(0, -2, 1));
+        splitTrack.addView(splitPersonal, new LayoutParams(0, -2, 1));
+        splitTrack.addView(splitCustom, new LayoutParams(0, -2, 1));
+        paymentControl.addView(splitTrack, fullWidth(0));
+        entryCard.addView(paymentControl, fullWidth(LedgerStyle.CONTROL_GAP));
+        updatePaymentSummary();
         note = forms.expenseNote(entryCard, trip.id, state == null ? "" : state.getString("note", ""), false);
         note.hideCategoryMenu();
         noteCaption = captionFor(entryCard, note.field);
@@ -208,10 +270,13 @@ final class QuickEntryPanel extends LinearLayout {
         savingStatus.setVisibility(GONE);
         showSubmitting = submitting -> {
             amount.setEnabled(!submitting && custom == null && payments == null);
-            currency.setEnabled(!submitting);
+            currency.setEnabled(!submitting && (payments == null || !payments.isMultiCurrency()));
             note.setEnabled(!submitting);
             for (int i = 0; i < categoryChips.getChildCount(); i++) categoryChips.getChildAt(i).setEnabled(!submitting);
-            paymentControl.setEnabled(!submitting);
+            payerRow.setEnabled(!submitting);
+            splitShared.setEnabled(!submitting);
+            splitPersonal.setEnabled(!submitting);
+            splitCustom.setEnabled(!submitting);
             paymentControl.setAlpha(submitting ? .55f : 1);
             attachment.setEnabled(!submitting);
             save.setEnabled(!submitting);
@@ -222,16 +287,17 @@ final class QuickEntryPanel extends LinearLayout {
             LedgerStore.Trip current = this.trip;
             if (drafts.isSubmitting(current.id)) return;
             try {
-                String code = Money.code(currency.getText().toString());
+                ExpensePayments actualPayments = payments;
+                String code = actualPayments != null && actualPayments.isMultiCurrency()
+                        ? actualPayments.primaryCurrency() : Money.code(currency.getText().toString());
                 String who = payerId;
                 boolean personalMode = personal;
                 LedgerActions.CustomSplit split = custom;
-                ExpensePayments actualPayments = payments;
                 String rawAmount = amount.getText().toString(), rawNote = note.value();
                 if (receipts.picking()) throw new IllegalStateException("正在读取小票，请稍候");
                 if (split != null && !code.equals(split.currency))
                     throw new IllegalArgumentException("货币已更改，请重新确认自定义分摊");
-                if (actualPayments != null && !code.equals(paymentCurrency))
+                if (actualPayments != null && !actualPayments.isMultiCurrency() && !code.equals(paymentCurrency))
                     throw new IllegalArgumentException("货币已更改，请重新确认多人付款");
                 String draft = receipts.draft(current.id);
                 Bundle submittedForm = snapshot();
@@ -247,7 +313,12 @@ final class QuickEntryPanel extends LinearLayout {
                 }, () -> {
                     try {
                         receipts.clearDraft(current.id, draft);
-                        currencyHistory.remember(current.id, code, code);
+                        if (actualPayments != null && actualPayments.isMultiCurrency()) {
+                            for (String c : actualPayments.totalsByCurrency().keySet())
+                                currencyHistory.remember(current.id, c, c);
+                        } else {
+                            currencyHistory.remember(current.id, code, code);
+                        }
                         noteHistory.remember(current.id, rawNote);
                         uiPrefs.edit().putString("payer:" + current.id, who)
                                 .putString("mode:" + current.id, personalMode ? "personal" : "shared").apply();
@@ -318,8 +389,7 @@ final class QuickEntryPanel extends LinearLayout {
         int itemGap = tall ? 8 : LedgerStyle.ITEM_GAP;
         space(entryCard, 0, tall ? 12 : LedgerStyle.CONTROL_GAP);
         space(amountArea, 0, tall ? 10 : LedgerStyle.CONTROL_GAP);
-        space(paymentControl, 0, 2);
-        space(paymentDivider, 2, sectionGap);
+        space(paymentControl, 0, sectionGap);
         space(noteCaption, 0, itemGap);
         space(categoryScroll, 0, itemGap);
         space(save, tall ? 12 : itemGap, 0);
@@ -344,10 +414,12 @@ final class QuickEntryPanel extends LinearLayout {
         historySize.height = dp(currencyHeight);
         currencyInput.historyButton.setLayoutParams(historySize);
 
-        paymentControl.setPadding(0, dp(tall ? 10 : 8), 0, dp(tall ? 10 : 8));
-        paymentControl.setMinimumHeight(dp(tall ? 66 : 56));
-        paymentSummary.setTextSize(tall ? 17 : LedgerStyle.BODY);
-        resizeIcon(paymentIcon, LedgerStyle.CONTROL_HEIGHT);
+        paymentCaption.setTextSize(tall ? 14 : LedgerStyle.LABEL);
+        payerBadge.setTextSize(tall ? 14 : LedgerStyle.LABEL);
+        int segHeight = dp(tall ? 38 : 34);
+        splitShared.setMinHeight(segHeight);
+        splitPersonal.setMinHeight(segHeight);
+        splitCustom.setMinHeight(segHeight);
         note.field.setTextSize(tall ? 16 : LedgerStyle.BODY);
         note.field.setMinimumHeight(dp(tall ? 50 : LedgerStyle.CONTROL_HEIGHT));
         resizeIcon(attachment, LedgerStyle.CONTROL_HEIGHT);
@@ -580,9 +652,15 @@ final class QuickEntryPanel extends LinearLayout {
         }
         if (payments != null) {
             String[] values = new String[trip.people()];
-            for (int i = 0; i < values.length; i++)
-                values[i] = Money.amountText(payments.minor(trip.member(i)), paymentCurrency);
+            String[] curs = new String[trip.people()];
+            for (int i = 0; i < values.length; i++) {
+                String seat = trip.member(i);
+                String mCur = payments.currencyOf(seat, paymentCurrency);
+                curs[i] = mCur;
+                values[i] = Money.amountText(payments.minor(seat), mCur);
+            }
             state.putString("paymentCurrency", paymentCurrency);
+            state.putStringArray("paymentCurrencies", curs);
             state.putStringArray("payments", values);
         }
         return state;
@@ -595,17 +673,39 @@ final class QuickEntryPanel extends LinearLayout {
         updatePaymentSummary();
     }
 
+    private TextView splitSegment(String label, OnClickListener onClick) {
+        TextView seg = style.text(label, LedgerStyle.CAPTION, style.muted);
+        seg.setTypeface(LedgerStyle.MEDIUM);
+        seg.setGravity(Gravity.CENTER);
+        seg.setIncludeFontPadding(false);
+        seg.setMinHeight(dp(36));
+        seg.setPadding(dp(8), dp(6), dp(8), dp(6));
+        seg.setFocusable(true);
+        seg.setContentDescription("分摊方式，" + label);
+        seg.setOnClickListener(onClick);
+        return seg;
+    }
+
+    private void styleSegment(TextView seg, boolean active) {
+        seg.setBackground(active ? style.rounded(style.surface, style.stroke, 15) : null);
+        seg.setTextColor(active ? style.primary : style.muted);
+        seg.setElevation(active ? dp(1) : 0);
+    }
+
     private void updatePaymentSummary() {
         String person = trip.nameOf(payerId) + (payerId.equals(trip.localPerson) ? "（我）" : "");
         if (payments != null) person = payments.amounts().size() + " 人付款";
-        String rule = custom != null ? "自定义分摊" : personal ? (payments == null ? "仅付款人" : "各自承担") : "全员平摊";
-        boolean customized = !payerId.equals(trip.localPerson) || personal || custom != null || payments != null;
-        paymentSummary.setTextColor(customized ? style.accentAmber : style.title);
-        paymentIcon.setBackground(style.rounded(customized ? style.accentAmberBg : style.soft,
-                customized ? style.accentAmberStroke : style.stroke, LedgerStyle.CONTROL_RADIUS));
-        paymentSummary.setPayment(person, rule);
-        paymentControl.setContentDescription("付款与分摊，" + person + "，" + rule);
+        boolean customPayer = !payerId.equals(trip.localPerson) || payments != null;
+        payerBadge.setText(person + " ▾");
+        payerBadge.setTextColor(customPayer ? style.accentAmber : style.title);
+        payerRow.setContentDescription("付款人，" + person + "，点按切换");
+        splitPersonal.setText(payments == null ? "仅付款人" : "各自承担");
+        int active = (custom != null || customPending) ? 2 : personal ? 1 : 0;
+        styleSegment(splitShared, active == 0);
+        styleSegment(splitPersonal, active == 1);
+        styleSegment(splitCustom, active == 2);
         amount.setEnabled(!drafts.isSubmitting(trip.id) && custom == null && payments == null);
+        currency.setEnabled(!drafts.isSubmitting(trip.id) && (payments == null || !payments.isMultiCurrency()));
     }
 
     @Override protected void onDetachedFromWindow() {

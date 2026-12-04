@@ -72,6 +72,25 @@ final class LedgerActions {
         return ExpensePayments.fromAmounts(memberAmounts(trip, code, inputs, "付款"));
     }
 
+    static ExpensePayments payments(LedgerStore.Trip trip, String[] currencies, String[] inputs) throws Exception {
+        if (inputs == null || currencies == null || inputs.length != trip.people() || currencies.length != trip.people())
+            throw new IllegalArgumentException("付款人数与小队不一致，请重新填写");
+        java.util.Map<String, ExpensePayments.Entry> entries = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < trip.people(); i++) {
+            String code = Money.code(currencies[i]);
+            long share;
+            try { share = Money.parseShare(inputs[i], code); }
+            catch (NumberFormatException | ArithmeticException error) {
+                throw new IllegalArgumentException(trip.nameOf(trip.member(i)) + "的金额格式有误，请检查小数位数");
+            }
+            catch (IllegalArgumentException error) {
+                throw new IllegalArgumentException("付款金额不能小于零");
+            }
+            if (share > 0) entries.put(trip.member(i), new ExpensePayments.Entry(code, share));
+        }
+        return ExpensePayments.fromEntries(entries);
+    }
+
     private static JSONObject memberAmounts(LedgerStore.Trip trip, String code, String[] inputs, String label) throws Exception {
         if (inputs == null || inputs.length != trip.people())
             throw new IllegalArgumentException(label + "人数与小队不一致，请重新填写");
@@ -133,6 +152,30 @@ final class LedgerActions {
                                           String rawAmount, boolean personal, CustomSplit split,
                                           ExpensePayments payments, String note) throws Exception {
         if (payments != null) payments.requireMultiple();
+        if (payments != null && payments.isMultiCurrency()) {
+            if (split != null) throw new IllegalArgumentException("多币种多人付款暂不支持自定义分摊，请选择全员平摊或各自承担");
+            String primaryCode = payments.primaryCurrency();
+            long primaryAmount = payments.totalsByCurrency().get(primaryCode);
+            String mode = personal ? "personal" : "shared";
+            JSONObject sharesByCur = new JSONObject();
+            String firstPayer = payments.entries().keySet().iterator().next();
+            for (java.util.Map.Entry<String, Long> curEntry : payments.totalsByCurrency().entrySet()) {
+                String cur = curEntry.getKey();
+                long curTotal = curEntry.getValue();
+                if (personal) {
+                    JSONObject personalShares = new JSONObject();
+                    for (java.util.Map.Entry<String, ExpensePayments.Entry> pe : payments.entries().entrySet()) {
+                        if (cur.equals(pe.getValue().currency)) personalShares.put(pe.getKey(), pe.getValue().amount);
+                    }
+                    sharesByCur.put(cur, personalShares);
+                } else {
+                    sharesByCur.put(cur, trip.team.shares(curTotal, firstPayer, false));
+                }
+            }
+            return new JSONObject().put("currency", primaryCode).put("amount", primaryAmount)
+                    .put("mode", mode).put("note", note.trim())
+                    .put("payments", payments.json()).put("shares", sharesByCur);
+        }
         long amount;
         if (split != null) {
             if (!trip.id.equals(split.tripId) || !trip.team.fingerprint.equals(split.team) || !code.equals(split.currency))

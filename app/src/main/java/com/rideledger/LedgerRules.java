@@ -71,9 +71,42 @@ final class LedgerRules {
         long amount = data.getLong("amount");
         ExpensePayments payments = ExpensePayments.read(data);
         JSONObject shares = data.getJSONObject("shares");
-        if (!validAmount(trip, data, "amount") || payments.total != amount || !currency(data.getString("currency")) ||
-                shares.length() == 0 || shares.length() > trip.people()) return false;
-        boolean personal = "personal".equals(data.optString("mode"));
+        if (!validAmount(trip, data, "amount") || !currency(data.getString("currency"))) return false;
+        String mode = data.optString("mode");
+        boolean personal = "personal".equals(mode);
+        if (payments.isMultiCurrency()) {
+            if ("custom".equals(mode)) return false;
+            for (java.util.Map.Entry<String, ExpensePayments.Entry> item : payments.entries().entrySet()) {
+                if (trip.indexOf(item.getKey()) < 0) return false;
+                if (!currency(item.getValue().currency) || item.getValue().amount <= 0
+                        || item.getValue().amount > LedgerStore.MAX_TEAM_AMOUNT) return false;
+            }
+            java.util.Map<String, Long> byCur = payments.totalsByCurrency();
+            if (shares.length() != byCur.size()) return false;
+            for (java.util.Map.Entry<String, Long> curEntry : byCur.entrySet()) {
+                String cur = curEntry.getKey();
+                long curTotal = curEntry.getValue();
+                if (!shares.has(cur)) return false;
+                JSONObject curShares = shares.getJSONObject(cur);
+                if (curShares.length() == 0 || curShares.length() > trip.people()) return false;
+                long sum = 0;
+                java.util.Iterator<String> keys = curShares.keys();
+                while (keys.hasNext()) {
+                    String member = keys.next();
+                    long share = exactLong(curShares, member);
+                    if (trip.indexOf(member) < 0 || share < 0 || share > curTotal - sum) return false;
+                    if (personal) {
+                        ExpensePayments.Entry paid = payments.entries().get(member);
+                        long paidInCur = paid != null && cur.equals(paid.currency) ? paid.amount : 0L;
+                        if (share != paidInCur) return false;
+                    }
+                    sum += share;
+                }
+                if (sum != curTotal) return false;
+            }
+            return true;
+        }
+        if (payments.total != amount || shares.length() == 0 || shares.length() > trip.people()) return false;
         if (personal && shares.length() != payments.amounts().size()) return false;
         for (String member : payments.amounts().keySet())
             if (trip.indexOf(member) < 0) return false;

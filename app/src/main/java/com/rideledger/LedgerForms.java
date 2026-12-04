@@ -820,6 +820,26 @@ final class LedgerForms {
         return currencyInput(box, tripId, "货币", initial, true, true);
     }
 
+    CurrencyInput inlineCurrencyField(LinearLayout parent, String tripId, String initial) {
+        LinearLayout temp = new LinearLayout(activity);
+        temp.setOrientation(LinearLayout.VERTICAL);
+        CurrencyInput ci = currencyInput(temp, tripId, "货币", initial, true, true);
+        ci.caption.setVisibility(View.GONE);
+        ci.field.setTextSize(14);
+        ci.field.setMinimumHeight(dp(40));
+        ci.field.setPaddingRelative(dp(6), dp(4), 0, dp(4));
+        ci.historyButton.setTextSize(14);
+        LinearLayout.LayoutParams histSize = (LinearLayout.LayoutParams) ci.historyButton.getLayoutParams();
+        histSize.width = dp(28);
+        histSize.height = dp(40);
+        ci.historyButton.setLayoutParams(histSize);
+        temp.removeView(ci.row);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(dp(92), -2);
+        rowParams.setMarginStart(dp(6));
+        parent.addView(ci.row, rowParams);
+        return ci;
+    }
+
     private EditText currencyField(LinearLayout box, String tripId, String label, String initial,
                                    boolean quick, boolean rememberTyping) {
         return currencyInput(box, tripId, label, initial, quick, rememberTyping).field;

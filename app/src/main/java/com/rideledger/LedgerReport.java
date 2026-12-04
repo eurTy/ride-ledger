@@ -113,22 +113,55 @@ final class LedgerReport {
                     ExpensePayments payments;
                     try { payments = ExpensePayments.read(data); }
                     catch (org.json.JSONException | IllegalArgumentException invalid) { break; }
-                    spending.add(code, amount);
-                    add(types, row.type, code, amount);
-                    add(categories, ExpenseCategory.fromNote(row.note), code, amount);
-                    add(days, day(row), code, amount);
-                    List<String> split = new ArrayList<>();
-                    for (int i = 0; i < trip.people(); i++) {
-                        String member = trip.member(i);
-                        long payment = payments.minor(member);
-                        if (payment > 0) add(paid, member, code, payment);
-                        long share = share(trip, data, member, i);
-                        if (share == 0) continue;
-                        add(shares, member, code, share);
-                        split.add(trip.nameOf(member) + " " + Money.amountText(share, code));
+                    if (payments.isMultiCurrency()) {
+                        for (Map.Entry<String, Long> curEntry : payments.totalsByCurrency().entrySet()) {
+                            String cur = curEntry.getKey();
+                            long curAmount = curEntry.getValue();
+                            spending.add(cur, curAmount);
+                            add(types, row.type, cur, curAmount);
+                            add(categories, ExpenseCategory.fromNote(row.note), cur, curAmount);
+                            add(days, day(row), cur, curAmount);
+                        }
+                        for (int i = 0; i < trip.people(); i++) {
+                            String member = trip.member(i);
+                            long payment = payments.minor(member);
+                            if (payment > 0) add(paid, member, payments.currencyOf(member, code), payment);
+                        }
+                        JSONObject sharesObj = data.optJSONObject("shares");
+                        List<String> splitParts = new ArrayList<>();
+                        for (String cur : payments.totalsByCurrency().keySet()) {
+                            JSONObject curShares = sharesObj == null ? null : sharesObj.optJSONObject(cur);
+                            if (curShares == null) continue;
+                            List<String> memberParts = new ArrayList<>();
+                            for (int i = 0; i < trip.people(); i++) {
+                                String member = trip.member(i);
+                                long share = curShares.optLong(member);
+                                if (share == 0) continue;
+                                add(shares, member, cur, share);
+                                memberParts.add(trip.nameOf(member) + " " + Money.amountText(share, cur));
+                            }
+                            if (!memberParts.isEmpty()) splitParts.add(String.join(" · ", memberParts) + " " + cur);
+                        }
+                        if (!"personal".equals(data.optString("mode")) && !splitParts.isEmpty())
+                            records.set(index, withSplit(row, String.join(" / ", splitParts)));
+                    } else {
+                        spending.add(code, amount);
+                        add(types, row.type, code, amount);
+                        add(categories, ExpenseCategory.fromNote(row.note), code, amount);
+                        add(days, day(row), code, amount);
+                        List<String> split = new ArrayList<>();
+                        for (int i = 0; i < trip.people(); i++) {
+                            String member = trip.member(i);
+                            long payment = payments.minor(member);
+                            if (payment > 0) add(paid, member, code, payment);
+                            long share = share(trip, data, member, i);
+                            if (share == 0) continue;
+                            add(shares, member, code, share);
+                            split.add(trip.nameOf(member) + " " + Money.amountText(share, code));
+                        }
+                        if (!"personal".equals(data.optString("mode")))
+                            records.set(index, withSplit(row, String.join(" · ", split) + " " + code));
                     }
-                    if (!"personal".equals(data.optString("mode")))
-                        records.set(index, withSplit(row, String.join(" · ", split) + " " + code));
                     if (row.receipt != null) {
                         receipts++;
                         if (row.receipt.available) {
