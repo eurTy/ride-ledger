@@ -93,7 +93,7 @@ final class TripReportView {
         BiConsumer<String, Map<String, String>> onConverted = (currency, quotes) -> {
             Map<String, BigDecimal> parsed = new LinkedHashMap<>();
             for (Map.Entry<String, String> entry : quotes.entrySet()) {
-                try { parsed.put(entry.getKey(), Money.exchangeRate(entry.getValue())); }
+                try { parsed.put(entry.getKey(), BigDecimal.ONE.divide(Money.exchangeRate(entry.getValue()), 16, RoundingMode.HALF_UP)); }
                 catch (IllegalArgumentException ignored) { }
             }
             convertedCurrency = currency;
@@ -262,7 +262,7 @@ final class TripReportView {
         int count = 0;
         for (Map.Entry<String, String> entry : convertedQuotes.entrySet()) {
             if (count++ > 0) sb.append("、");
-            sb.append("1 ").append(entry.getKey()).append("=").append(entry.getValue());
+            sb.append("1 ").append(convertedCurrency).append("=").append(entry.getValue()).append(" ").append(entry.getKey());
         }
         return sb.toString();
     }

@@ -87,7 +87,7 @@ final class SettlementShare {
         if (!rates.isEmpty()) {
             card.rule(style.stroke);
             card.text("本次汇率", 28, style.primary, LedgerStyle.MEDIUM, 12);
-            rates.forEach((source, rate) -> card.text("1 " + source + " = " + rate.trim() + " " + currency,
+            rates.forEach((source, rate) -> card.text("1 " + currency + " = " + rate.trim() + " " + source,
                     30, style.ink, Typeface.DEFAULT, 8));
             card.y += 16;
         }

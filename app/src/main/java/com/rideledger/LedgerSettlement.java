@@ -77,7 +77,10 @@ final class LedgerSettlement {
             } catch (IllegalArgumentException invalid) {
                 throw new IllegalArgumentException("请输入 " + source + " 的有效汇率（大于 0）");
             }
-            BigDecimal factor = rate.scaleByPowerOfTen(Money.scale(code) - Money.scale(source));
+            BigDecimal factor = source.equals(code)
+                    ? BigDecimal.ONE.scaleByPowerOfTen(Money.scale(code) - Money.scale(source))
+                    : BigDecimal.ONE.scaleByPowerOfTen(Money.scale(code) - Money.scale(source))
+                            .divide(rate, 16, RoundingMode.HALF_UP);
             long[] amounts = entry.getValue();
             for (int i = 0; i < amounts.length; i++) net[i] = net[i].add(factor.multiply(BigDecimal.valueOf(amounts[i])));
         }

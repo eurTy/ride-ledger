@@ -184,13 +184,13 @@ final class SettlementSheet {
         TableRow row = new TableRow(form.getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBaselineAligned(false);
-        TextView caption = style.text("1 " + source + " =", LedgerStyle.BODY, style.title);
+        TextView caption = style.text("1 " + targetCode + " =", LedgerStyle.BODY, style.title);
         caption.setSingleLine(true);
         caption.setPaddingRelative(0, 0, style.dp(LedgerStyle.CONTROL_GAP), 0);
         row.addView(caption, new TableRow.LayoutParams(-2, -2));
         EditText input = new FormInput.AmountField(form.getContext());
         input.setId(View.generateViewId());
-        input.setContentDescription(source + " 兑 " + targetCode + " 的汇率");
+        input.setContentDescription(targetCode + " 兑 " + source + " 的汇率");
         caption.setLabelFor(input.getId());
         input.setGravity(Gravity.CENTER);
         input.setHint("汇率");
@@ -199,7 +199,7 @@ final class SettlementSheet {
         int digitsWidth = LedgerStyle.textWidth(input, "0.00000000");
         int inputWidth = Math.min(Math.max(style.dp(96), digitsWidth), rateWidthLimit);
         row.addView(input, new TableRow.LayoutParams(inputWidth, -2));
-        TextView code = style.text(targetCode, LedgerStyle.LABEL, style.muted);
+        TextView code = style.text(source, LedgerStyle.LABEL, style.muted);
         code.setSingleLine(true);
         code.setPaddingRelative(style.dp(LedgerStyle.CONTROL_GAP), 0, 0, 0);
         row.addView(code, new TableRow.LayoutParams(-2, -2));
