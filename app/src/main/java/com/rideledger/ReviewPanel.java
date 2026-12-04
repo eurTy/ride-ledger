@@ -109,28 +109,53 @@ final class ReviewPanel extends ListView {
         if (model.incomplete) text(header, "部分记录超出金额范围，合计不完整。", LedgerStyle.LABEL, style.warning);
         LinearLayout spending = card(header, "总支出", R.drawable.ic_ledger_receipt);
         LinearLayout heroBox = column();
-        heroBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-        heroBox.setBackground(style.rounded(style.soft, 0, 14));
+        heroBox.setPadding(0, dp(4), 0, 0);
         LinearLayout.LayoutParams heroParams = fullMargin();
-        heroParams.topMargin = dp(6);
+        heroParams.topMargin = dp(2);
         spending.addView(heroBox, heroParams);
-        TextView total = style.text(model.hasSpending ? style.styledMoney(model.spending, 0.80f, 0.68f) : model.spending,
-                model.hasSpending ? 24 : LedgerStyle.BODY, model.hasSpending ? style.title : style.muted);
-        total.setFontFeatureSettings("tnum");
-        if (model.hasSpending) total.setTypeface(total.getTypeface(), Typeface.BOLD);
-        heroBox.addView(total, new LinearLayout.LayoutParams(-1, -2));
         if (model.hasSpending) {
+            String[] parts = model.spending.split("、");
+            if (parts.length == 2) {
+                LinearLayout row = new LinearLayout(context);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView total = style.text(style.styledMoney(parts[0], 0.80f, 0.68f), 25, style.title);
+                total.setFontFeatureSettings("tnum");
+                total.setTypeface(total.getTypeface(), Typeface.BOLD);
+                row.addView(total, new LinearLayout.LayoutParams(0, -2, 1));
+                TextView sub = currencyPill(parts[1], false);
+                sub.setPadding(dp(12), dp(6), dp(12), dp(6));
+                LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(-2, -2);
+                subParams.setMarginStart(dp(8));
+                row.addView(sub, subParams);
+                heroBox.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                TextView total = style.text(style.styledMoney(parts[0], 0.80f, 0.68f), 26, style.title);
+                total.setFontFeatureSettings("tnum");
+                total.setTypeface(total.getTypeface(), Typeface.BOLD);
+                heroBox.addView(total, new LinearLayout.LayoutParams(-1, -2));
+                if (parts.length > 2) {
+                    List<String> subItems = new ArrayList<>(parts.length - 1);
+                    List<Boolean> subNegs = new ArrayList<>(parts.length - 1);
+                    for (int i = 1; i < parts.length; i++) {
+                        subItems.add(parts[i]);
+                        subNegs.add(false);
+                    }
+                    addCurrencyPillGrid(heroBox, subItems, subNegs, dp(8));
+                }
+            }
             TextView summaryMeta = style.text(model.records.size() + " 笔记录"
                     + (model.settlement.isEmpty() ? " · 已结清" : " · " + model.settlement.size() + " 笔待结算"),
                     LedgerStyle.CAPTION, style.muted);
             LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-            metaParams.topMargin = dp(4);
+            metaParams.topMargin = dp(8);
             heroBox.addView(summaryMeta, metaParams);
+        } else {
+            TextView total = style.text(model.spending, LedgerStyle.BODY, style.muted);
+            heroBox.addView(total, new LinearLayout.LayoutParams(-1, -2));
         }
         LinearLayout balances = card(header, "现金余额", R.drawable.ic_ledger_balance);
-        addBalanceGroup(balances, "总计", model.cashTotal, false);
-        for (LedgerReview.Balance balance : model.balances)
-            addBalanceGroup(balances, balance.name, balance.amounts, true);
+        buildCashBalances(balances, model);
         LinearLayout history = card(header, "旅行记录", R.drawable.ic_ledger_book);
         count = text(history, "", LedgerStyle.CAPTION, style.muted);
         buildFilters(history);
@@ -161,14 +186,144 @@ final class ReviewPanel extends ListView {
         setAdapter(new ArrayAdapter<String>(context, android.R.layout.simple_list_item_1));
     }
 
-    private void addBalanceGroup(LinearLayout card, String label, Map<String, BigInteger> amounts, boolean member) {
-        String empty = amounts.isEmpty() ? (member ? "尚未填写" : "暂无现金记录") : "";
-        TripReportView.addAmountHeading(card, style, label, empty, member);
-        if (!amounts.isEmpty()) {
-            TripReportView.addAmountTable(card, style,
-                    Collections.singletonList(new LedgerReport.AmountColumn("", amounts)),
-                    member ? LedgerStyle.LABEL : LedgerStyle.BODY, member);
+    private void buildCashBalances(LinearLayout card, LedgerReview model) {
+        java.util.LinkedHashSet<String> currencySet = new java.util.LinkedHashSet<>(model.cashTotal.keySet());
+        for (LedgerReview.Balance b : model.balances) currencySet.addAll(b.amounts.keySet());
+        if (currencySet.isEmpty()) {
+            text(card, "暂无现金记录", LedgerStyle.LABEL, style.muted);
+            return;
         }
+        List<String> currencies = new ArrayList<>(currencySet);
+        String[] selected = {currencies.get(0)};
+        LinearLayout content = column();
+        if (currencies.size() > 1) {
+            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(getContext());
+            scroll.setHorizontalScrollBarEnabled(false);
+            scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+            LinearLayout tabRow = new LinearLayout(getContext());
+            tabRow.setOrientation(LinearLayout.HORIZONTAL);
+            List<TextView> tabs = new ArrayList<>(currencies.size());
+            for (int i = 0; i < currencies.size(); i++) {
+                String cur = currencies.get(i);
+                TextView tab = style.text(cur, LedgerStyle.CAPTION, style.muted);
+                tab.setTypeface(LedgerStyle.MEDIUM);
+                tab.setIncludeFontPadding(false);
+                tab.setPadding(dp(12), dp(6), dp(12), dp(6));
+                tab.setFocusable(true);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+                if (i + 1 < currencies.size()) tp.setMarginEnd(dp(6));
+                tabRow.addView(tab, tp);
+                tabs.add(tab);
+            }
+            scroll.addView(tabRow, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+            sp.topMargin = dp(4);
+            sp.bottomMargin = dp(10);
+            card.addView(scroll, sp);
+
+            Runnable renderTabs = () -> {
+                for (int i = 0; i < currencies.size(); i++) {
+                    boolean active = currencies.get(i).equals(selected[0]);
+                    TextView tab = tabs.get(i);
+                    tab.setBackground(style.ripple(style.rounded(active ? style.selected : style.soft, 0, 14), 14));
+                    tab.setTextColor(active ? style.primary : style.muted);
+                }
+            };
+            Runnable renderContent = () -> populateBalanceCurrency(content, model, selected[0]);
+            for (int i = 0; i < currencies.size(); i++) {
+                String cur = currencies.get(i);
+                tabs.get(i).setOnClickListener(v -> {
+                    LedgerStyle.hapticTick(v);
+                    selected[0] = cur;
+                    renderTabs.run();
+                    renderContent.run();
+                });
+            }
+            renderTabs.run();
+        } else {
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.topMargin = dp(4);
+            content.setLayoutParams(cp);
+        }
+        card.addView(content, fullMargin());
+        populateBalanceCurrency(content, model, selected[0]);
+    }
+
+    private void populateBalanceCurrency(LinearLayout content, LedgerReview model, String cur) {
+        content.removeAllViews();
+        BigInteger totalVal = model.cashTotal.getOrDefault(cur, BigInteger.ZERO).max(BigInteger.ZERO);
+        LinearLayout totalRow = new LinearLayout(getContext());
+        totalRow.setOrientation(LinearLayout.HORIZONTAL);
+        totalRow.setGravity(Gravity.CENTER_VERTICAL);
+        totalRow.addView(style.text("全队总计", LedgerStyle.CAPTION, style.muted), new LinearLayout.LayoutParams(-2, -2));
+        TextView totalAmt = style.text(style.styledMoney(Money.format(totalVal, cur), 0.80f, 0.68f), 18, style.title);
+        totalAmt.setFontFeatureSettings("tnum");
+        totalAmt.setTypeface(totalAmt.getTypeface(), Typeface.BOLD);
+        totalAmt.setGravity(Gravity.END);
+        totalRow.addView(totalAmt, new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(totalRow, fullMargin());
+
+        View sep = new View(getContext());
+        sep.setBackgroundColor(style.divider);
+        LinearLayout.LayoutParams sepParams = new LinearLayout.LayoutParams(-1, dp(1));
+        sepParams.topMargin = dp(4);
+        sepParams.bottomMargin = dp(8);
+        content.addView(sep, sepParams);
+
+        for (int i = 0; i < model.balances.size(); i++) {
+            LedgerReview.Balance balance = model.balances.get(i);
+            BigInteger val = balance.amounts.getOrDefault(cur, BigInteger.ZERO).max(BigInteger.ZERO);
+            LinearLayout row = new LinearLayout(getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(style.text(balance.name, LedgerStyle.LABEL, style.ink), new LinearLayout.LayoutParams(-2, -2));
+            TextView amt = style.text(style.styledMoney(Money.format(val, cur), 0.84f, 0.72f), LedgerStyle.LABEL, style.title);
+            amt.setFontFeatureSettings("tnum");
+            amt.setTypeface(LedgerStyle.MEDIUM);
+            amt.setGravity(Gravity.END);
+            row.addView(amt, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            if (i + 1 < model.balances.size()) rp.bottomMargin = dp(6);
+            content.addView(row, rp);
+        }
+    }
+
+    private void addCurrencyPillGrid(LinearLayout parent, List<String> items, List<Boolean> negatives, int topMargin) {
+        LinearLayout grid = column();
+        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(-1, -2);
+        gridParams.topMargin = topMargin;
+        gridParams.bottomMargin = dp(6);
+        for (int i = 0; i < items.size(); i += 2) {
+            LinearLayout row = new LinearLayout(getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setBaselineAligned(false);
+            row.addView(currencyPill(items.get(i), negatives.get(i)), new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0, -2, 1);
+            rightParams.setMarginStart(dp(8));
+            if (i + 1 < items.size()) {
+                row.addView(currencyPill(items.get(i + 1), negatives.get(i + 1)), rightParams);
+            } else {
+                View spacer = new View(getContext());
+                row.addView(spacer, rightParams);
+            }
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+            if (i + 2 < items.size()) rowParams.bottomMargin = dp(6);
+            grid.addView(row, rowParams);
+        }
+        parent.addView(grid, gridParams);
+    }
+
+    private TextView currencyPill(String formatted, boolean negative) {
+        TextView pill = style.text(style.styledMoney(formatted, 0.84f, 0.72f), 13,
+                negative ? style.danger : style.title);
+        pill.setFontFeatureSettings("tnum");
+        pill.setTypeface(LedgerStyle.MEDIUM);
+        pill.setGravity(Gravity.CENTER);
+        pill.setSingleLine(true);
+        pill.setIncludeFontPadding(false);
+        pill.setPadding(dp(10), dp(7), dp(10), dp(7));
+        pill.setBackground(style.rounded(android.graphics.Color.TRANSPARENT, style.stroke, 16));
+        return pill;
     }
 
     void updateSync(LedgerStore.Trip trip, SyncEngine.Status state, long lastCheckedAt) {
@@ -735,7 +890,6 @@ final class ReviewPanel extends ListView {
         if (item instanceof RecordCard) {
             RecordCard card = (RecordCard) item;
             int semanticColor = recordSemanticColor(record);
-            card.pendingBadge.setVisibility(pending ? VISIBLE : GONE);
             card.type.setTextColor(semanticColor);
             card.statusStripe.setBackground(style.rounded(attention ? style.warning : semanticColor, 0, 2));
             card.statusStripe.setAlpha(attention ? 1f : 0.72f);
@@ -753,7 +907,7 @@ final class ReviewPanel extends ListView {
     private final class RecordCard extends LinearLayout {
         final boolean compact;
         final View statusStripe;
-        final TextView type, pendingBadge, time, details, arrow, note, receiptStatus;
+        final TextView type, time, details, arrow, note, receiptStatus;
         final LinearLayout receipt;
         final ImageView thumbnail;
 
@@ -781,18 +935,6 @@ final class ReviewPanel extends ListView {
             type.setTypeface(type.getTypeface(), Typeface.BOLD);
             type.setTextColor(style.primary);
             typeGroup.addView(type, new LinearLayout.LayoutParams(-2, -2));
-            pendingBadge = new TextView(getContext());
-            pendingBadge.setText("待同步");
-            pendingBadge.setTextSize(12);
-            pendingBadge.setIncludeFontPadding(false);
-            pendingBadge.setTypeface(LedgerStyle.MEDIUM);
-            pendingBadge.setTextColor(style.warning);
-            pendingBadge.setPadding(dp(6), dp(1), dp(6), dp(1));
-            pendingBadge.setBackground(style.rounded(style.surface, style.stroke, 6));
-            pendingBadge.setVisibility(GONE);
-            LinearLayout.LayoutParams badgeSize = new LinearLayout.LayoutParams(-2, -2);
-            badgeSize.setMarginStart(dp(6));
-            typeGroup.addView(pendingBadge, badgeSize);
             LinearLayout timeAndArrow = new LinearLayout(getContext());
             timeAndArrow.setGravity(Gravity.TOP | Gravity.END);
             time = new TextView(getContext());
