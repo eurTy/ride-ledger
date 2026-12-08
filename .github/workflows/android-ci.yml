@@ -27,7 +27,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug & Unsigned Release APKs
-        run: ./gradlew assembleDebug assembleRelease --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease --no-daemon
 
       - name: Package Release Artifacts
         run: |
