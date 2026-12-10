@@ -124,8 +124,26 @@ final class ReceiptUi {
 
     void clearDraft(String tripId, String token) {
         if (token == null || !token.equals(draft(tripId))) return;
-        remove(cacheFile("receipt-draft", token));
+        discardDraft(token);
         drafts.removePhoto(tripId);
+    }
+
+    String writeDraft(byte[] photo) throws IOException {
+        String token = UUID.randomUUID().toString();
+        File file = cacheFile("receipt-draft", token);
+        ensureDirectory(file.getParentFile());
+        try { Files.write(file.toPath(), photo); }
+        catch (IOException failed) { remove(file); throw failed; }
+        return token;
+    }
+
+    void discardDraft(String token) {
+        if (token != null) remove(cacheFile("receipt-draft", token));
+    }
+
+    void replaceDraft(String tripId, String token) {
+        clearDraft(tripId, draft(tripId));
+        if (token != null) drafts.putPhoto(tripId, token);
     }
 
     ImageButton besideNote(View input, LedgerStore.Trip trip, String eventId, LedgerReceipts.Entry attached) {
@@ -308,12 +326,8 @@ final class ReceiptUi {
                 if (eventId != null) {
                     activity.runOnUiThread(() -> changeReceipt(tripId, eventId, image));
                 } else {
-                    String token = UUID.randomUUID().toString();
-                    File draft = cacheFile("receipt-draft", token);
-                    ensureDirectory(draft.getParentFile());
-                    try { Files.write(draft.toPath(), photo); }
-                    catch (IOException failed) { remove(draft); throw failed; }
-                    activity.runOnUiThread(() -> saveDraft(tripId, token, draft, image.thumb));
+                    String token = writeDraft(photo);
+                    activity.runOnUiThread(() -> saveDraft(tripId, token, image.thumb));
                 }
             } catch (IOException | RuntimeException failure) {
                 String message = capture == null ? "无法保存小票，请重新选择" : "没有保存小票，请重新拍照或从相册选择";
@@ -323,12 +337,11 @@ final class ReceiptUi {
         return true;
     }
 
-    private void saveDraft(String tripId, String token, File file, byte[] thumb) {
+    private void saveDraft(String tripId, String token, byte[] thumb) {
         ReceiptUi ui = selection.ui;
-        if (ui == null && !activity.isChangingConfigurations()) remove(file);
+        if (ui == null && !activity.isChangingConfigurations()) discardDraft(token);
         else {
-            clearDraft(tripId, draft(tripId));
-            drafts.putPhoto(tripId, token);
+            replaceDraft(tripId, token);
             if (ui != null && ui.targetButton != null) {
                 ui.paintDraft(ui.targetButton, token, thumb);
                 Toast.makeText(ui.activity, "小票已附上", Toast.LENGTH_SHORT).show();

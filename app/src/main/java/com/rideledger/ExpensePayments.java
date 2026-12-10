@@ -70,14 +70,14 @@ final class ExpensePayments {
         return new ExpensePayments(single, singleAmt, singleCur, amount);
     }
 
-    static ExpensePayments fromAmounts(JSONObject values) throws JSONException {
+    static ExpensePayments fromAmounts(JSONObject values, String currency) throws JSONException {
         Map<String, Entry> parsed = new LinkedHashMap<>();
         Iterator<String> keys = values.keys();
         while (keys.hasNext()) {
             String member = keys.next();
             long amount = LedgerRules.exactLong(values, member);
             if (amount < 0) throw new JSONException("付款金额超出范围");
-            if (amount > 0) parsed.put(member, new Entry("", amount));
+            if (amount > 0) parsed.put(member, new Entry(currency, amount));
         }
         return fromEntries(parsed);
     }

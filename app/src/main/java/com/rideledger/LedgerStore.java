@@ -788,16 +788,30 @@ final class LedgerStore extends SQLiteOpenHelper {
         if (name.isEmpty()) name = "导入的旅行";
         if (name.length() > 80) name = name.substring(0, 80);
 
-        List<String> members = new ArrayList<>();
-        for (int i = 0; i < backup.memberNames.size() && i < Team.MAX_DEVICES; i++) {
+        List<String> memberIds = new ArrayList<>(), members = new ArrayList<>();
+        int memberCount = Math.min(backup.memberNames.size(), backup.memberIds.size());
+        for (int i = 0; i < memberCount && i < Team.MAX_DEVICES; i++) {
             String candidate = backup.memberNames.get(i).trim();
-            if (!candidate.isEmpty()) members.add(candidate.length() > 30 ? candidate.substring(0, 30) : candidate);
+            if (!candidate.isEmpty()) {
+                memberIds.add(backup.memberIds.get(i));
+                members.add(candidate.length() > 30 ? candidate.substring(0, 30) : candidate);
+            }
         }
-        if (members.isEmpty()) members.add("我");
+        if (members.isEmpty()) {
+            memberIds.add(backup.localMember);
+            members.add("我");
+        }
+        // A restored trip is issued by this device. Keep the restoring person's identity
+        // while assigning that person the new issuer's required first seat.
+        int localIndex = memberIds.indexOf(backup.localMember);
+        if (localIndex > 0) {
+            memberIds.add(0, memberIds.remove(localIndex));
+            members.add(0, members.remove(localIndex));
+        }
 
         Map<String, String> memberMap = new HashMap<>();
-        for (int i = 0; i < members.size() && i < backup.memberIds.size(); i++) {
-            memberMap.put(backup.memberIds.get(i), "m" + (i + 1));
+        for (int i = 0; i < memberIds.size(); i++) {
+            memberMap.put(memberIds.get(i), "m" + (i + 1));
         }
 
         Team.Identity identity = Team.Identity.load(context);
@@ -805,12 +819,10 @@ final class LedgerStore extends SQLiteOpenHelper {
         Team team = new Team(newTripId, identity.deviceId, identity.key, members);
         byte[] key = new byte[32];
         new SecureRandom().nextBytes(key);
-        String localPerson = memberMap.getOrDefault(backup.localMember, team.member(0));
-        if (team.index(localPerson) < 0) localPerson = team.member(0);
+        String localPerson = team.member(0);
         Trip trip = new Trip(newTripId, name, "", "", Team.encode(key), localPerson, team);
 
-        int localSeat = Math.max(0, team.index(localPerson));
-        JSONObject grant = team.grant(identity, identity.deviceId, identity.key, localPerson, localSeat, members.get(localSeat));
+        JSONObject grant = team.grant(identity, identity.deviceId, identity.key, localPerson, 0, members.get(0));
 
         Map<String, String> eventIdMap = new HashMap<>();
         for (Event old : backup.events) {
@@ -826,23 +838,19 @@ final class LedgerStore extends SQLiteOpenHelper {
             for (Event old : backup.events) {
                 String newId = eventIdMap.get(old.id);
                 JSONObject data = new JSONObject(old.data.toString());
+                remapBackupMembers("edit".equals(old.kind) ? data.getJSONObject("record") : data, memberMap);
                 if (("edit".equals(old.kind) || "delete".equals(old.kind)) && data.has("target")) {
                     String target = data.optString("target");
                     if (eventIdMap.containsKey(target)) data.put("target", eventIdMap.get(target));
                 }
-                if ("edit".equals(old.kind) && data.has("parents")) {
-                    JSONObject parents = data.optJSONObject("parents");
-                    if (parents != null) {
+                if ("edit".equals(old.kind)) {
+                    JSONArray parents = data.optJSONArray("parents");
+                    if (parents != null) data.put("parents", remapBackupIds(parents, eventIdMap));
+                    JSONObject oldParents = data.optJSONObject("parents");
+                    if (oldParents != null) {
                         for (String part : new String[]{"financial", "note"}) {
-                            JSONArray arr = parents.optJSONArray(part);
-                            if (arr != null) {
-                                JSONArray remapped = new JSONArray();
-                                for (int k = 0; k < arr.length(); k++) {
-                                    String parentId = arr.optString(k);
-                                    remapped.put(eventIdMap.getOrDefault(parentId, parentId));
-                                }
-                                parents.put(part, remapped);
-                            }
+                            JSONArray arr = oldParents.optJSONArray(part);
+                            if (arr != null) oldParents.put(part, remapBackupIds(arr, eventIdMap));
                         }
                     }
                 }
@@ -858,6 +866,49 @@ final class LedgerStore extends SQLiteOpenHelper {
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
         return getTrip(newTripId);
+    }
+
+    private static void remapBackupMembers(JSONObject data, Map<String, String> memberMap) throws JSONException {
+        for (String field : new String[]{"person", "payer", "from", "to"}) {
+            if (data.has(field)) {
+                String member = data.getString(field);
+                data.put(field, memberMap.getOrDefault(member, member));
+            }
+        }
+        JSONObject payments = data.optJSONObject("payments");
+        if (payments != null) data.put("payments", remapBackupMemberKeys(payments, memberMap));
+        JSONObject shares = data.optJSONObject("shares");
+        if (shares != null) {
+            JSONObject remapped = new JSONObject();
+            java.util.Iterator<String> keys = shares.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                Object value = shares.get(key);
+                // Multi-currency shares have currency keys with a member map beneath each.
+                if (value instanceof JSONObject) remapped.put(key, remapBackupMemberKeys((JSONObject) value, memberMap));
+                else remapped.put(memberMap.getOrDefault(key, key), value);
+            }
+            data.put("shares", remapped);
+        }
+    }
+
+    private static JSONObject remapBackupMemberKeys(JSONObject values, Map<String, String> memberMap) throws JSONException {
+        JSONObject remapped = new JSONObject();
+        java.util.Iterator<String> keys = values.keys();
+        while (keys.hasNext()) {
+            String member = keys.next();
+            remapped.put(memberMap.getOrDefault(member, member), values.get(member));
+        }
+        return remapped;
+    }
+
+    private static JSONArray remapBackupIds(JSONArray ids, Map<String, String> eventIdMap) throws JSONException {
+        JSONArray remapped = new JSONArray();
+        for (int i = 0; i < ids.length(); i++) {
+            String id = ids.getString(i);
+            remapped.put(eventIdMap.getOrDefault(id, id));
+        }
+        return remapped;
     }
 
     private Trip readTrip(Cursor c) {

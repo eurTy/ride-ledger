@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
     private ReceiptUi receipts;
     private QuickEntryPanel quickEntry;
     private QuickEntryDrafts quickDrafts;
-    private final QuickEntryDrafts.Listener quickSaveListener = this::onQuickSaveFinished;
+    private final QuickEntryDrafts.Listener quickWriteListener = this::onQuickWriteFinished;
     private String currentTripId;
     private String recordFilter = "all";
     private boolean deletingTrips;
@@ -97,7 +97,7 @@ public final class MainActivity extends Activity {
         ledgerActions = new LedgerActions(store);
         Object retained = getLastNonConfigurationInstance();
         quickDrafts = retained instanceof QuickEntryDrafts ? (QuickEntryDrafts) retained : new QuickEntryDrafts(state);
-        quickDrafts.listen(quickSaveListener);
+        quickDrafts.listen(quickWriteListener);
         receipts = new ReceiptUi(this, store, ledgerActions, quickDrafts, trip -> afterSave(trip, false), this::error);
         teamTransport = new TeamTransportAdapter(this, store, new PeerSync.Listener() {
             @Override public void changed(int count) { onSyncChanged(count); }
@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         dismissUndoBanner();
         cancelReviewLoad();
-        quickDrafts.unlisten(quickSaveListener);
+        quickDrafts.unlisten(quickWriteListener);
         tripReports.close();
         forms.close();
         receipts.close();
@@ -887,11 +887,12 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void onQuickSaveFinished(String tripId, Exception failure) {
+    private void onQuickWriteFinished(String tripId, boolean undo, Exception failure) {
+        QuickEntryDrafts.LastSaved saved = undo ? null : quickDrafts.consumeLastSaved(tripId);
         if (!tripId.equals(currentTripId)) return;
         boolean showingQuick = screen == QUICK;
         if (failure != null) {
-            if (quickEntry != null) quickEntry.saveFailed();
+            if (quickEntry != null) quickEntry.setSubmitting(false);
             if (started) error(failure);
             return;
         }
@@ -902,8 +903,8 @@ public final class MainActivity extends Activity {
         afterSave(trip, showingQuick);
         if (started) {
             LedgerStyle.hapticConfirm(getWindow().getDecorView());
-            QuickEntryDrafts.LastSaved saved = quickDrafts.consumeLastSaved(tripId);
-            if (saved != null) showUndoBanner(saved);
+            if (undo) toast("已撤销，内容已恢复到表单");
+            else if (saved != null) showUndoBanner(saved);
             else toast("已记账");
         }
     }
@@ -925,16 +926,7 @@ public final class MainActivity extends Activity {
 
         Button undo = style.button("撤销", LedgerStyle.Action.TINT, () -> {
             LedgerStyle.hapticTick(banner);
-            dismissUndoBanner();
-            LedgerStore.Trip trip = store.getTrip(saved.tripId);
-            if (trip == null) return;
-            ledgerActions.submit(() -> ledgerActions.delete(trip, Collections.singletonList(saved.eventId)), () -> {
-                if (isDestroyed() || !trip.id.equals(currentTripId)) return;
-                quickDrafts.remember(saved.tripId, saved.form);
-                if (screen == QUICK) quickEntry = null;
-                afterSave(trip, screen == QUICK);
-                toast("已撤销，内容已恢复到表单");
-            }, this::error);
+            undoQuickEntry(saved);
         });
         undo.setTextSize(LedgerStyle.LABEL);
         undo.setMinHeight(dp(44));
@@ -950,6 +942,30 @@ public final class MainActivity extends Activity {
         snackbarHost.addView(banner, params);
         dismissUndo = this::dismissUndoBanner;
         mainHandler.postDelayed(dismissUndo, 5000);
+    }
+
+    private void undoQuickEntry(QuickEntryDrafts.LastSaved saved) {
+        LedgerStore.Trip trip = store.getTrip(saved.tripId);
+        if (trip == null) { dismissUndoBanner(); return; }
+        if (receipts.picking() || !quickDrafts.beginUndo(trip.id)) return;
+        dismissUndoBanner();
+        if (quickEntry != null) quickEntry.setSubmitting(true);
+
+        String[] stagedPhoto = new String[1];
+        ledgerActions.submit(() -> {
+            // Keep the recorded expense intact if the receipt cannot be staged for the restored form.
+            if (saved.receipt != null) stagedPhoto[0] = receipts.writeDraft(saved.receipt.photo);
+            try {
+                ledgerActions.delete(trip, Collections.singletonList(saved.eventId));
+            } catch (Exception failure) {
+                receipts.discardDraft(stagedPhoto[0]);
+                throw failure;
+            }
+        }, () -> {
+            if (isDestroyed() && !isChangingConfigurations()) receipts.discardDraft(stagedPhoto[0]);
+            else receipts.replaceDraft(trip.id, stagedPhoto[0]);
+            quickDrafts.finishUndo(saved, null);
+        }, failure -> quickDrafts.finishUndo(saved, failure));
     }
 
     private void dismissUndoBanner() {

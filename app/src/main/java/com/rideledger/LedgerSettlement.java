@@ -1,8 +1,6 @@
 package com.rideledger;
 
-import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -66,52 +64,49 @@ final class LedgerSettlement {
 
     List<Debt> convert(String target, Map<String, String> quotes) {
         if (incomplete) throw new IllegalArgumentException("结算金额不完整，暂无法折算");
-        String code = Money.code(target);
-        BigDecimal[] net = new BigDecimal[members.size()];
-        Arrays.fill(net, BigDecimal.ZERO);
+        CurrencyConversion conversion = new CurrencyConversion(target, quotes);
+        BigInteger[] net = new BigInteger[members.size()];
+        Arrays.fill(net, BigInteger.ZERO);
         for (Map.Entry<String, long[]> entry : balances.entrySet()) {
             String source = entry.getKey();
-            BigDecimal rate;
-            try {
-                rate = source.equals(code) ? BigDecimal.ONE : Money.exchangeRate(quotes.getOrDefault(source, ""));
-            } catch (IllegalArgumentException invalid) {
+            BigInteger factor = conversion.factor(source);
+            if (factor == null)
                 throw new IllegalArgumentException("请输入 " + source + " 的有效汇率（大于 0）");
-            }
-            BigDecimal factor = source.equals(code)
-                    ? BigDecimal.ONE.scaleByPowerOfTen(Money.scale(code) - Money.scale(source))
-                    : BigDecimal.ONE.scaleByPowerOfTen(Money.scale(code) - Money.scale(source))
-                            .divide(rate, 16, RoundingMode.HALF_UP);
             long[] amounts = entry.getValue();
-            for (int i = 0; i < amounts.length; i++) net[i] = net[i].add(factor.multiply(BigDecimal.valueOf(amounts[i])));
+            for (int i = 0; i < amounts.length; i++)
+                net[i] = net[i].add(factor.multiply(BigInteger.valueOf(amounts[i])));
         }
-        if (Arrays.stream(net).reduce(BigDecimal.ZERO, BigDecimal::add).signum() != 0)
+        if (Arrays.stream(net).reduce(BigInteger.ZERO, BigInteger::add).signum() != 0)
             throw new IllegalArgumentException("成员结算金额不平衡，请核对账目");
         BigInteger[] rounded = new BigInteger[net.length];
         Arrays.fill(rounded, BigInteger.ZERO);
-        roundSide(net, rounded, 1);
-        roundSide(net, rounded, -1);
+        roundSide(conversion, net, rounded, 1);
+        roundSide(conversion, net, rounded, -1);
         Map<Integer, List<String>> payments = new TreeMap<>();
-        match(rounded, code, payments);
+        match(rounded, conversion.target, payments);
         return debts(payments);
     }
 
     /** Round the total once on each side, then assign minor units by the largest remainders. */
-    private static void roundSide(BigDecimal[] net, BigInteger[] rounded, int sign) {
+    private static void roundSide(CurrencyConversion conversion, BigInteger[] net, BigInteger[] rounded, int sign) {
         List<Integer> indices = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
+        BigInteger[] fractions = new BigInteger[net.length];
+        BigInteger total = BigInteger.ZERO;
         BigInteger assigned = BigInteger.ZERO;
         for (int i = 0; i < net.length; i++) {
             if (net[i].signum() != sign) continue;
             indices.add(i);
-            BigDecimal absolute = net[i].abs();
+            BigInteger absolute = net[i].abs();
             total = total.add(absolute);
-            BigInteger whole = absolute.toBigInteger();
+            BigInteger[] parts = absolute.divideAndRemainder(conversion.denominator);
+            BigInteger whole = parts[0];
+            fractions[i] = parts[1];
             assigned = assigned.add(whole);
             rounded[i] = sign > 0 ? whole : whole.negate();
         }
         // The unassigned amount is at most one minor unit per member.
-        int remainder = total.setScale(0, RoundingMode.HALF_UP).toBigInteger().subtract(assigned).intValue();
-        indices.sort(Comparator.<Integer, BigDecimal>comparing(i -> net[i].abs().remainder(BigDecimal.ONE))
+        int remainder = conversion.roundHalfUp(total).subtract(assigned).intValue();
+        indices.sort(Comparator.<Integer, BigInteger>comparing(i -> fractions[i])
                 .reversed().thenComparingInt(Integer::intValue));
         for (int i = 0; i < remainder; i++) {
             int member = indices.get(i);

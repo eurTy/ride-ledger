@@ -1,0 +1,209 @@
+package com.rideledger;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.TextView;
+
+import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+
+final class QuickEntryRegressionChecks {
+    static void runPaymentCurrencies(LedgerStore store) throws Exception {
+        LedgerStore.Trip trip = store.createTeam("实付币种回归", Arrays.asList("甲", "乙"));
+        LedgerActions actions = new LedgerActions(store);
+        LedgerStore.Event original = actions.addExpense(trip, "", "CNY", "", false, null,
+                LedgerActions.payments(trip, new String[]{"CNY", "JPY"}, new String[]{"60", "20"}), "", null);
+        LedgerStore.Event displayed = store.summary(trip.id).visible.get(0);
+        ExpensePayments yen = LedgerActions.payments(trip, new String[]{"JPY", "JPY"}, new String[]{"60", "20"});
+        actions.editExpense(trip, displayed, "", "CNY", "", 0, null, yen, "改为日元");
+
+        LedgerStore.Summary summary = store.summary(trip.id);
+        displayed = summary.visible.get(0);
+        require(summary.visible.size() == 1 && original.id.equals(displayed.id) && original.at == displayed.at,
+                "editing a mixed-currency expense changed the record identity or time");
+        require("JPY".equals(displayed.data.getString("currency")) && displayed.data.getLong("amount") == 80
+                        && displayed.data.getJSONObject("shares").getLong("m1") == 40
+                        && summary.spent.get("JPY") == 80L && !summary.spent.containsKey("CNY")
+                        && summary.teamCash.get("m1").get("JPY") == -60L,
+                "changing both payer currencies to JPY did not retain JPY minor units");
+
+        ExpensePayments dollars = LedgerActions.payments(trip, "USD", new String[]{"60", "20"});
+        boolean rejected = false;
+        try { actions.editExpense(trip, displayed, "", "JPY", "", 2, new String[]{"35", "45"}, dollars, ""); }
+        catch (IllegalArgumentException invalid) { rejected = true; }
+        require(rejected && "JPY".equals(store.summary(trip.id).visible.get(0).data.getString("currency")),
+                "custom shares in a different currency changed the saved expense");
+        actions.editExpense(trip, displayed, "", "USD", "", 2, new String[]{"35", "45"}, dollars, "美元自定义");
+        displayed = store.summary(trip.id).visible.get(0);
+        require("USD".equals(displayed.data.getString("currency")) && displayed.data.getLong("amount") == 8000
+                        && displayed.data.getJSONObject("shares").getLong("m1") == 3500,
+                "single-currency custom shares no longer agree with actual payments");
+    }
+
+    static void runPaymentLayout(Instrumentation instrumentation) throws Exception {
+        Context context = instrumentation.getTargetContext();
+        try (LedgerStore store = new LedgerStore(context)) {
+            LedgerStore.Trip trip = store.createTeam("实付布局回归", Arrays.asList("甲", "乙"));
+            ExpensePayments paid = LedgerActions.payments(trip, new String[]{"CNY", "JPY"}, new String[]{"60000.25", "204700"});
+            context.getSharedPreferences("ui", 0).edit().putString("last_trip", trip.id)
+                    .putBoolean(MainActivity.STARTUP_PERMISSIONS_REQUESTED, true).commit();
+            Activity activity = instrumentation.startActivitySync(new Intent(context, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            try {
+                Field manager = MainActivity.class.getDeclaredField("forms");
+                manager.setAccessible(true);
+                LedgerForms forms = (LedgerForms) manager.get(activity);
+                instrumentation.runOnMainSync(() -> {
+                    LedgerStyle style = new LedgerStyle(activity);
+                    ExpensePaymentFields fields = new ExpensePaymentFields(activity, forms, style, trip, () -> "CNY", "CNY", paid);
+                    fields.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+                    for (int widthInDp : new int[]{190, 420}) {
+                        int width = style.dp(widthInDp);
+                        fields.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                        fields.layout(0, 0, width, fields.getMeasuredHeight());
+                        for (String value : new String[]{"60000.25", "204700", "CNY", "JPY"}) {
+                            View field = find(fields, view -> view instanceof EditText && matches(view, value));
+                            require(field != null && field.getWidth() >= LedgerStyle.textWidth((EditText) field),
+                                    "payment field clipped " + value + " at " + widthInDp + "dp");
+                            View total = find(fields, view -> !(view instanceof EditText) && matches(view, value));
+                            require(total != null && total.getWidth() >= LedgerStyle.textWidth((TextView) total),
+                                    "currency total clipped " + value + " at " + widthInDp + "dp");
+                        }
+                        for (String[] total : new String[][]{{"60000.25", "CNY"}, {"204700", "JPY"}}) {
+                            View amount = find(fields, view -> !(view instanceof EditText) && matches(view, total[0]));
+                            View code = find(fields, view -> !(view instanceof EditText) && matches(view, total[1]));
+                            require(amount.getParent() == code.getParent() && amount.getRight() <= code.getLeft(),
+                                    "currency total did not place its amount first: " + total[1]);
+                        }
+                    }
+                });
+            } finally {
+                instrumentation.runOnMainSync(activity::finish);
+                instrumentation.waitForIdleSync();
+            }
+        }
+    }
+
+    static void runReceiptUndo(Instrumentation instrumentation) throws Exception {
+        Context context = instrumentation.getTargetContext();
+        try (LedgerStore store = new LedgerStore(context)) {
+            LedgerStore.Trip trip = store.createTeam("小票撤销回归", Arrays.asList("甲"));
+            context.getSharedPreferences("ui", 0).edit().putString("last_trip", trip.id)
+                    .putBoolean(MainActivity.STARTUP_PERMISSIONS_REQUESTED, true).commit();
+            Activity activity = instrumentation.startActivitySync(new Intent(context, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            try {
+                Field manager = MainActivity.class.getDeclaredField("receipts");
+                manager.setAccessible(true);
+                ReceiptUi receipts = (ReceiptUi) manager.get(activity);
+                byte[] photo = samplePhoto();
+                String initial = receipts.writeDraft(photo);
+                final String note = "附小票撤销后再保存";
+                instrumentation.runOnMainSync(() -> {
+                    View root = activity.getWindow().getDecorView();
+                    receipts.replaceDraft(trip.id, initial);
+                    input(root, "支付金额").setText("18.50");
+                    input(root, "备注（可选）").setText(note);
+                    require(button(root, "保存这笔支出").performClick(), "could not save the attached receipt");
+                });
+                await(instrumentation, activity, root -> {
+                    View undo = find(root, view -> matches(view, "撤销") && view.isShown());
+                    return undo != null && undo.performClick();
+                }, "undo was not available");
+                await(instrumentation, activity, root -> {
+                    EditText amount = input(root, "支付金额");
+                    return amount != null && "18.50".contentEquals(amount.getText())
+                            && note.contentEquals(input(root, "备注（可选）").getText())
+                            && find(root, view -> "查看小票，长按管理".contentEquals(
+                                    view.getContentDescription() == null ? "" : view.getContentDescription())) != null;
+                }, "undo did not restore the full receipt draft");
+
+                AtomicReference<String> restored = new AtomicReference<>();
+                instrumentation.runOnMainSync(() -> restored.set(receipts.draft(trip.id)));
+                require(restored.get() != null && Arrays.equals(photo, receipts.draftImage(restored.get()).photo),
+                        "restored receipt was missing or did not match the submitted photo");
+                require(store.summary(trip.id).visible.isEmpty()
+                                && store.events(trip.id).stream().anyMatch(event -> "delete".equals(event.kind)),
+                        "undo did not commit a deletion");
+                instrumentation.runOnMainSync(() -> require(button(activity.getWindow().getDecorView(),
+                        "保存这笔支出").performClick(), "could not save the recovered draft"));
+                await(instrumentation, activity, root -> find(root, view -> matches(view, "撤销") && view.isShown()) != null,
+                        "saving the recovered draft did not complete");
+                LedgerStore.Summary summary = store.summary(trip.id);
+                require(summary.visible.size() == 1, "undo and re-save duplicated the expense");
+                LedgerReceipts.Entry attachment = store.receipts.get(trip.id, summary.visible.get(0).id);
+                require(attachment != null && Arrays.equals(photo, store.receipts.bytes(trip.id, attachment, false)),
+                        "the re-saved expense lost its original receipt");
+            } finally {
+                instrumentation.runOnMainSync(activity::finish);
+                instrumentation.waitForIdleSync();
+            }
+        }
+    }
+
+    private static byte[] samplePhoto() {
+        Bitmap image = Bitmap.createBitmap(28, 20, Bitmap.Config.ARGB_8888);
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            image.eraseColor(Color.BLUE);
+            require(image.compress(Bitmap.CompressFormat.JPEG, 85, bytes), "test fixture did not encode");
+            return bytes.toByteArray();
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        } finally {
+            image.recycle();
+        }
+    }
+
+    private static EditText input(View root, String label) {
+        View caption = find(root, view -> matches(view, label));
+        return caption == null ? null : root.findViewById(caption.getLabelFor());
+    }
+
+    private static View button(View root, String title) {
+        return find(root, view -> matches(view, title) && view.isClickable());
+    }
+
+    private static boolean matches(View view, String value) {
+        return view instanceof TextView && value.contentEquals(((TextView) view).getText());
+    }
+
+    private static View find(View root, Predicate<View> predicate) {
+        if (predicate.test(root)) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = find(group.getChildAt(i), predicate);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static void await(Instrumentation instrumentation, Activity activity, Predicate<View> condition, String error) {
+        long deadline = SystemClock.elapsedRealtime() + 6000;
+        AtomicBoolean done = new AtomicBoolean();
+        do {
+            instrumentation.runOnMainSync(() -> done.set(condition.test(activity.getWindow().getDecorView())));
+            if (done.get()) return;
+            SystemClock.sleep(35);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        throw new AssertionError(error);
+    }
+
+    private static void require(boolean result, String explanation) {
+        if (!result) throw new AssertionError(explanation);
+    }
+}

@@ -289,8 +289,10 @@ final class LedgerForms {
                 modeButtons[i].setSelected(active);
                 modeButtons[i].setTypeface(active ? LedgerStyle.MEDIUM : android.graphics.Typeface.DEFAULT);
             }
+            boolean multiple = payer.getSelectedItemPosition() == trip.people();
             shares.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
-            amountBox.setVisibility(position == 2 || payer.getSelectedItemPosition() == trip.people() ? View.GONE : View.VISIBLE);
+            amountBox.setVisibility(position == 2 || multiple ? View.GONE : View.VISIBLE);
+            ((View) currencyBox.getParent()).setVisibility(multiple && position != 2 ? View.GONE : View.VISIBLE);
             FormInput.next(currency, position == 2 ? inputs[0] : note);
         };
         for (int i = 0; i < modeLabels.length; i++) {
@@ -332,17 +334,20 @@ final class LedgerForms {
         });
         updateTotal.run();
         showRecordForm(trip, record, "编辑记录", form, () -> {
-            String code = Money.code(value(currency));
             String[] values = new String[inputs.length];
             for (int i = 0; i < inputs.length; i++) values[i] = value(inputs[i]);
             int payerPosition = payer.getSelectedItemPosition();
             boolean multiple = payerPosition == trip.people();
             String member = multiple ? "" : trip.member(payerPosition), rawAmount = value(amount), rawNote = noteInput.value();
             int mode = selectedMode[0];
+            String rawCode = value(currency);
+            String code = Money.code(multiple && mode != 2 && CurrencyHistory.valid(rawCode).isEmpty() ? initialCode : rawCode);
             ExpensePayments payments = multiple ? actual.read(code) : null;
             return () -> {
                 ledgerActions.editExpense(trip, record.event, member, code, rawAmount, mode, values, payments, rawNote);
-                currencyHistory.remember(trip.id, code, initialCode);
+                if (payments == null) currencyHistory.remember(trip.id, code, initialCode);
+                else for (String paidCode : payments.totalsByCurrency().keySet())
+                    currencyHistory.remember(trip.id, paidCode, initialCode);
             };
         });
     }
@@ -687,7 +692,7 @@ final class LedgerForms {
         return field;
     }
 
-    private EditText field(TextView caption, String hint, boolean decimal) {
+    EditText field(TextView caption, String hint, boolean decimal) {
         EditText field = decimal ? new FormInput.AmountField(activity) : new EditText(activity);
         field.setId(View.generateViewId());
         caption.setLabelFor(field.getId());
@@ -834,8 +839,9 @@ final class LedgerForms {
         histSize.height = dp(40);
         ci.historyButton.setLayoutParams(histSize);
         temp.removeView(ci.row);
-        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(dp(92), -2);
-        rowParams.setMarginStart(dp(6));
+        int width = LedgerStyle.textWidth(ci.field, "WWW") + histSize.width + dp(LedgerStyle.ITEM_GAP);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(width, -2);
+        rowParams.setMarginStart(dp(LedgerStyle.CONTROL_GAP));
         parent.addView(ci.row, rowParams);
         return ci;
     }

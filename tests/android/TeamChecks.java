@@ -801,12 +801,20 @@ final class TeamChecks {
                         checked.checkedChannel == PeerRoutePolicy.Channel.HOTSPOT && checked.failure == null,
                         "verified hotspot teammate inherited the other teammate's failure or pending count");
                 onMain(() -> a.link(b, PeerRoutePolicy.Channel.BLUETOOTH, null, false));
-                await(() -> b.count() == 1 && a.sync.status().equals("本机已保存"),
-                        10000, "Bluetooth fallback did not reach durable confirmation");
-                SyncEngine.PeerDetail recovered = syncDetails(a).get(0);
-                require(recovered.pending == 0 && recovered.checkedAt > 0 &&
-                        recovered.checkedChannel == PeerRoutePolicy.Channel.BLUETOOTH && recovered.failure == null,
-                        "successful Bluetooth confirmation did not replace the previous Wi-Fi failure");
+                // The receiver can commit the row before the sender processes this peer's confirmation.
+                long deadline = SystemClock.elapsedRealtime() + 10000;
+                boolean saved, confirmed;
+                do {
+                    saved = b.count() == 1 && a.sync.status().equals("本机已保存");
+                    SyncEngine.PeerDetail recovered = syncDetails(a).stream()
+                            .filter(detail -> failed.name.equals(detail.name)).findFirst().orElse(null);
+                    confirmed = recovered != null && recovered.pending == 0 && recovered.checkedAt > 0 &&
+                            recovered.checkedChannel == PeerRoutePolicy.Channel.BLUETOOTH && recovered.failure == null;
+                    if (saved && confirmed) break;
+                    SystemClock.sleep(50);
+                } while (SystemClock.elapsedRealtime() < deadline);
+                require(saved, "Bluetooth fallback did not reach durable confirmation");
+                require(confirmed, "successful Bluetooth confirmation did not replace the previous Wi-Fi failure");
             }
         });
 

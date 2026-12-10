@@ -86,12 +86,12 @@ final class LedgerArchitectureChecks {
             require(settlement.currencies().size() == 3 && !settlement.currencies().contains("JPY"),
                     "cash without a debt required a rate");
             Map<String, String> quotes = new java.util.HashMap<>();
-            quotes.put("TJS", "0.7");
-            quotes.put("USD", "7");
+            quotes.put("TJS", "2");
+            quotes.put("USD", "0.125");
             List<LedgerSettlement.Debt> result = settlement.convert("CNY", quotes);
             require(result.size() == 1, "opposing balances did not collapse to one transfer");
-            requireDebt(result.get(0), "乙", "甲", "40.50 CNY");
-            quotes.put("TJS", "0.2");
+            requireDebt(result.get(0), "乙", "甲", "51.50 CNY");
+            quotes.put("TJS", "5");
             quotes.put("USD", "1");
             require(settlement.convert("CNY", quotes).isEmpty(), "an exact offset still requested payment");
             for (String invalid : Arrays.asList("", "0", "-1", "1e9", ".")) {
@@ -109,16 +109,25 @@ final class LedgerArchitectureChecks {
             long[] yen = {2, 1, -1, -1, -1};
             for (int i = 0; i < yen.length; i++) summary.teamNet.put(trip.member(i), Collections.singletonMap("JPY", yen[i]));
             LedgerSettlement settlement = new LedgerSettlement(trip, summary);
-            List<LedgerSettlement.Debt> dollars = settlement.convert("USD", Collections.singletonMap("JPY", "0.005"));
+            List<LedgerSettlement.Debt> dollars = settlement.convert("USD", Collections.singletonMap("JPY", "200"));
             require(dollars.size() == 2, "half-cent entries changed the rounded total");
             requireDebt(dollars.get(0), "丙", "甲", "0.01 USD");
             requireDebt(dollars.get(1), "丁", "乙", "0.01 USD");
-            List<LedgerSettlement.Debt> dinars = settlement.convert("KWD", Collections.singletonMap("JPY", "0.003"));
+            List<LedgerSettlement.Debt> dinars = settlement.convert("KWD", Collections.singletonMap("JPY", "250"));
             require(dinars.size() == 3, "three decimal currency lost a transfer");
-            requireDebt(dinars.get(0), "丙", "甲", "0.003 KWD");
-            requireDebt(dinars.get(1), "丁", "甲", "0.003 KWD");
-            requireDebt(dinars.get(2), "戊", "乙", "0.003 KWD");
+            requireDebt(dinars.get(0), "丙", "甲", "0.004 KWD");
+            requireDebt(dinars.get(1), "丁", "甲", "0.004 KWD");
+            requireDebt(dinars.get(2), "戊", "乙", "0.004 KWD");
             require(settlement.convert("JPY", Collections.emptyMap()).size() == 3, "target currency required its own rate");
+        });
+
+        sink.check("settlement conversion: repeating reciprocal preserves the exact half cent", () -> {
+            LedgerStore.Trip trip = store.createTeam("半分", Arrays.asList("甲", "乙"));
+            new LedgerActions(store).expense(trip, "m1", "USD", "2.46", false, "");
+            LedgerSettlement settlement = new LedgerSettlement(trip, store.summary(trip.id));
+            List<LedgerSettlement.Debt> euros = settlement.convert("EUR", Collections.singletonMap("USD", "1.2"));
+            require(euros.size() == 1, "half-cent expense should produce one transfer");
+            requireDebt(euros.get(0), "乙", "甲", "1.03 EUR");
         });
 
         sink.check("journal: a large snapshot has a stable row checkpoint independent of the device clock", () -> {

@@ -35,6 +35,19 @@ public final class SyncTestInstrumentation extends Instrumentation {
     private final JSONArray passed = new JSONArray(), failed = new JSONArray();
     private interface Check { void run() throws Exception; }
 
+    // Report a failed UI assertion on the instrumentation thread so other checks can still run.
+    @Override public void runOnMainSync(Runnable runner) {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        super.runOnMainSync(() -> {
+            try { runner.run(); }
+            catch (Throwable error) { failure.set(error); }
+        });
+        Throwable error = failure.get();
+        if (error instanceof Error) throw (Error) error;
+        if (error instanceof RuntimeException) throw (RuntimeException) error;
+        if (error != null) throw new AssertionError(error);
+    }
+
     @Override public void onCreate(Bundle args) { super.onCreate(args); arguments = args; start(); }
 
     @Override public void onStart() {
@@ -272,10 +285,18 @@ public final class SyncTestInstrumentation extends Instrumentation {
             check("two-person team UI: quick entry, review and sync use the same team flow", () -> PeerUiChecks.runTeam(this));
             check("record colors: one durable exchange confirms incoming records without skipping local edits", () -> PeerUiChecks.runFirstSyncCardColors(this));
             check("quick drafts: tab switching, trip isolation, failed save and successful submission", () -> PeerUiChecks.runQuickDrafts(this));
+            check("mixed payer edit: original currency, minor units, record identity and time", () ->
+                    QuickEntryRegressionChecks.runPaymentCurrencies(store(context())));
+            check("mixed payment fields and original currency totals fit narrow and wide forms", () ->
+                    QuickEntryRegressionChecks.runPaymentLayout(this));
+            check("quick undo restores the original receipt and resaves one record", () ->
+                    QuickEntryRegressionChecks.runReceiptUndo(this));
             check("custom split UI: payer, individual shares and settlement agree", () -> PeerUiChecks.runCustomSplit(this));
             check("record deletion: full-list checkboxes, confirmation, offline propagation and replay", () -> PeerUiChecks.runRecordDeletion(this));
             check("record editing: bottom sheet, original time and offline propagation", () -> PeerUiChecks.runRecordEdit(this));
             check("ledger backup: existing picker exports raw revisions, tombstones and original times", () -> PeerUiChecks.runLedgerBackup(this));
+            check("non-organizer backup import: valid new team, original journal and attached receipts", () ->
+                    BackupRoleRegressionChecks.run(getTargetContext()));
             check("travel report: typed categories, exact currency totals and original entry times", LedgerReportChecks::run);
             check("travel statistics UI: only confirmed expenses and revisions, direct card action", () -> PeerUiChecks.runTripStatistics(this));
             check("note history and categories: local shortcuts stay editable after reopening", () -> PeerUiChecks.runNoteHistory(this));

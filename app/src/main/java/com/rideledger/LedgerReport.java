@@ -113,15 +113,13 @@ final class LedgerReport {
                     ExpensePayments payments;
                     try { payments = ExpensePayments.read(data); }
                     catch (org.json.JSONException | IllegalArgumentException invalid) { break; }
-                    if (payments.isMultiCurrency()) {
-                        for (Map.Entry<String, Long> curEntry : payments.totalsByCurrency().entrySet()) {
-                            String cur = curEntry.getKey();
-                            long curAmount = curEntry.getValue();
-                            spending.add(cur, curAmount);
-                            add(types, row.type, cur, curAmount);
-                            add(categories, ExpenseCategory.fromNote(row.note), cur, curAmount);
-                            add(days, day(row), cur, curAmount);
-                        }
+                    boolean multi = payments.isMultiCurrency();
+                    Map<String, Long> totals = multi ? payments.totalsByCurrency() : Collections.singletonMap(code, amount);
+                    spending.add(totals);
+                    add(types, row.type, totals);
+                    add(categories, ExpenseCategory.fromNote(row.note), totals);
+                    add(days, day(row), totals);
+                    if (multi) {
                         for (int i = 0; i < trip.people(); i++) {
                             String member = trip.member(i);
                             long payment = payments.minor(member);
@@ -129,7 +127,8 @@ final class LedgerReport {
                         }
                         JSONObject sharesObj = data.optJSONObject("shares");
                         List<String> splitParts = new ArrayList<>();
-                        for (String cur : payments.totalsByCurrency().keySet()) {
+                        Map<String, Map<String, Long>> memberShares = new HashMap<>();
+                        for (String cur : totals.keySet()) {
                             JSONObject curShares = sharesObj == null ? null : sharesObj.optJSONObject(cur);
                             if (curShares == null) continue;
                             List<String> memberParts = new ArrayList<>();
@@ -137,18 +136,15 @@ final class LedgerReport {
                                 String member = trip.member(i);
                                 long share = curShares.optLong(member);
                                 if (share == 0) continue;
-                                add(shares, member, cur, share);
+                                memberShares.computeIfAbsent(member, ignored -> new HashMap<>()).put(cur, share);
                                 memberParts.add(trip.nameOf(member) + " " + Money.amountText(share, cur));
                             }
                             if (!memberParts.isEmpty()) splitParts.add(String.join(" · ", memberParts) + " " + cur);
                         }
+                        memberShares.forEach((member, values) -> add(shares, member, values));
                         if (!"personal".equals(data.optString("mode")) && !splitParts.isEmpty())
                             records.set(index, withSplit(row, String.join(" / ", splitParts)));
                     } else {
-                        spending.add(code, amount);
-                        add(types, row.type, code, amount);
-                        add(categories, ExpenseCategory.fromNote(row.note), code, amount);
-                        add(days, day(row), code, amount);
                         List<String> split = new ArrayList<>();
                         for (int i = 0; i < trip.people(); i++) {
                             String member = trip.member(i);
@@ -312,6 +308,10 @@ final class LedgerReport {
         map.computeIfAbsent(key, ignored -> new Amounts()).add(code, amount);
     }
 
+    private static <K> void add(Map<K, Amounts> map, K key, Map<String, Long> amounts) {
+        map.computeIfAbsent(key, ignored -> new Amounts()).add(amounts);
+    }
+
     private static Section section(String title, List<Entry> entries, String empty) {
         return new Section(title, entries.isEmpty() ? Collections.singletonList(new Entry("", empty)) : entries);
     }
@@ -342,6 +342,12 @@ final class LedgerReport {
 
         void add(String code, long amount) {
             values.merge(code, BigInteger.valueOf(amount), BigInteger::add);
+            count++;
+        }
+
+        /** A single expense may contribute amounts in several original currencies. */
+        void add(Map<String, Long> amounts) {
+            amounts.forEach((code, amount) -> values.merge(code, BigInteger.valueOf(amount), BigInteger::add));
             count++;
         }
 

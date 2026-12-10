@@ -69,7 +69,8 @@ final class LedgerActions {
     }
 
     static ExpensePayments payments(LedgerStore.Trip trip, String code, String[] inputs) throws Exception {
-        return ExpensePayments.fromAmounts(memberAmounts(trip, code, inputs, "付款"));
+        String currency = Money.code(code);
+        return ExpensePayments.fromAmounts(memberAmounts(trip, currency, inputs, "付款"), currency);
     }
 
     static ExpensePayments payments(LedgerStore.Trip trip, String[] currencies, String[] inputs) throws Exception {
@@ -128,7 +129,7 @@ final class LedgerActions {
 
     LedgerStore.Event addExpense(LedgerStore.Trip trip, String payer, String code, String rawAmount, boolean personal,
                                  CustomSplit split, ExpensePayments payments, String note, ReceiptImage receipt) throws Exception {
-        return store.addExpense(trip.id, expenseData(trip, null, payer, Money.code(code), rawAmount, personal,
+        return store.addExpense(trip.id, expenseData(trip, null, payer, code, rawAmount, personal,
                 split, payments, note), receipt);
     }
 
@@ -143,7 +144,6 @@ final class LedgerActions {
 
     void editExpense(LedgerStore.Trip trip, LedgerStore.Event original, String payer, String code,
                      String rawAmount, int splitMode, String[] inputs, ExpensePayments payments, String note) throws Exception {
-        code = Money.code(code);
         CustomSplit split = splitMode == 2 ? customSplit(trip, code, inputs) : null;
         store.edit(original, expenseData(trip, original.data, payer, code, rawAmount, splitMode == 1, split, payments, note));
     }
@@ -151,11 +151,10 @@ final class LedgerActions {
     private static JSONObject expenseData(LedgerStore.Trip trip, JSONObject old, String payer, String code,
                                           String rawAmount, boolean personal, CustomSplit split,
                                           ExpensePayments payments, String note) throws Exception {
-        if (payments != null) payments.requireMultiple();
+        code = Money.code(payments == null ? code : payments.requireMultiple().primaryCurrency());
         if (payments != null && payments.isMultiCurrency()) {
             if (split != null) throw new IllegalArgumentException("多币种多人付款暂不支持自定义分摊，请选择全员平摊或各自承担");
-            String primaryCode = payments.primaryCurrency();
-            long primaryAmount = payments.totalsByCurrency().get(primaryCode);
+            long primaryAmount = payments.total;
             String mode = personal ? "personal" : "shared";
             JSONObject sharesByCur = new JSONObject();
             String firstPayer = payments.entries().keySet().iterator().next();
@@ -172,7 +171,7 @@ final class LedgerActions {
                     sharesByCur.put(cur, trip.team.shares(curTotal, firstPayer, false));
                 }
             }
-            return new JSONObject().put("currency", primaryCode).put("amount", primaryAmount)
+            return new JSONObject().put("currency", code).put("amount", primaryAmount)
                     .put("mode", mode).put("note", note.trim())
                     .put("payments", payments.json()).put("shares", sharesByCur);
         }

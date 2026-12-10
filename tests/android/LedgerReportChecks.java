@@ -13,16 +13,81 @@ import java.security.KeyPairGenerator;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 final class LedgerReportChecks {
     static void run() throws Exception {
         revisedTrip();
+        mixedCurrencyExpense();
+        convertedAmounts();
         exchangesByMember();
         overflowAndEmpty();
         csvExport();
+    }
+
+    private static void mixedCurrencyExpense() throws Exception {
+        String id = UUID.randomUUID().toString();
+        String key = Team.encode(KeyPairGenerator.getInstance("EC").generateKeyPair().getPublic().getEncoded());
+        Team team = new Team(id, UUID.randomUUID().toString(), key, Arrays.asList("甲", "乙"));
+        LedgerStore.Trip trip = new LedgerStore.Trip(id, "两种货币", "", "", "", "m1", team);
+        long at = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).parse("2026-01-10 12:00").getTime();
+        JSONObject payments = new JSONObject().put("m1", money("CNY", 6000)).put("m2", money("USD", 2000));
+        JSONObject shares = new JSONObject().put("CNY", team.shares(6000, "m1", false))
+                .put("USD", team.shares(2000, "m2", false));
+        JSONObject data = money("CNY", 6000).put("payments", payments).put("shares", shares)
+                .put("mode", "shared").put("note", "【餐食】 午饭");
+        LedgerStore.Snapshot snapshot = new LedgerStore.Snapshot(trip,
+                Collections.singletonList(event(trip, "lunch", "expense", at, data)));
+        LedgerReport report = LedgerReport.from(snapshot);
+        equal("1 笔", entry(report, "支出总计", "支出笔数"), "one mixed expense");
+        String amounts = "60.00 CNY、20.00 USD";
+        equal(amounts, entry(report, "支出类型", "共同支出"), "original currencies by type");
+        equal(amounts, entry(report, "消费分类", "餐食"), "original currencies by category");
+        equal(amounts, entry(report, "每日支出", "2026-01-10"), "original currencies by date");
+        equal("已付 60.00 CNY\n应承担 30.00 CNY、10.00 USD",
+                entry(report, "成员付款与承担", "甲"), "both member shares retained");
+        String log = export(report);
+        require(log.contains("支出笔数：1 笔") && log.contains("逐笔明细（1 笔）"), "text summary and detail counts differ");
+        StringWriter csv = new StringWriter();
+        LedgerCsv.write(csv, snapshot);
+        require(csv.toString().split("\r\n").length == 2 && csv.toString().contains("60.00 CNY + 20.00 USD"),
+                "CSV must keep both currencies on the same expense row");
+    }
+
+    private static void convertedAmounts() {
+        CurrencyConversion euros = new CurrencyConversion("EUR", Collections.singletonMap("USD", "1.2"));
+        require(euros.convertColumn(Collections.singletonMap("USD", BigInteger.valueOf(123)))
+                .get("EUR").equals(BigInteger.valueOf(103)), "positive exact half cent rounded down");
+        require(euros.convertColumn(Collections.singletonMap("USD", BigInteger.valueOf(-123)))
+                .get("EUR").equals(BigInteger.valueOf(-103)), "negative exact half cent rounded toward zero");
+        BigInteger large = new BigInteger("12000000000000000000000000000123");
+        BigInteger expected = large.multiply(BigInteger.valueOf(5)).add(BigInteger.valueOf(3)).divide(BigInteger.valueOf(6));
+        require(euros.convertColumn(Collections.singletonMap("USD", large)).get("EUR").equals(expected),
+                "large report total lost precision");
+
+        Map<String, String> quotes = new HashMap<>();
+        quotes.put("GBP", "2");
+        quotes.put("USD", "2");
+        CurrencyConversion combined = new CurrencyConversion("EUR", quotes);
+        Map<String, BigInteger> amounts = new HashMap<>();
+        amounts.put("GBP", BigInteger.ONE);
+        amounts.put("USD", BigInteger.ONE);
+        amounts.put("CHF", BigInteger.TEN);
+        Map<String, BigInteger> result = combined.convertColumn(amounts);
+        require(result.size() == 2 && result.get("EUR").equals(BigInteger.ONE) && result.get("CHF").equals(BigInteger.TEN),
+                "report must sum fractions before rounding and preserve a currency with no quote");
+        amounts.put("USD", BigInteger.ONE.negate());
+        require(combined.convertColumn(amounts).get("EUR").equals(BigInteger.ZERO), "half cents did not cancel");
+        CurrencyConversion yen = new CurrencyConversion("JPY", Collections.singletonMap("KWD", "0.006"));
+        require(yen.convertColumn(Collections.singletonMap("KWD", BigInteger.valueOf(15))).get("JPY")
+                .equals(BigInteger.valueOf(3)), "three-decimal source in whole yen");
+        CurrencyConversion dinars = new CurrencyConversion("KWD", Collections.singletonMap("JPY", "16"));
+        require(dinars.convertColumn(Collections.singletonMap("JPY", BigInteger.ONE)).get("KWD")
+                .equals(BigInteger.valueOf(63)), "whole-yen source in three-decimal target");
     }
 
     private static void revisedTrip() throws Exception {

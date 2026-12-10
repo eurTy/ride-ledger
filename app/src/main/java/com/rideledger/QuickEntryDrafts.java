@@ -7,17 +7,19 @@ import java.util.Set;
 
 /** Local form state for quick entry, owned by the activity on the main thread. */
 final class QuickEntryDrafts {
-    interface Listener { void finished(String tripId, Exception error); }
+    interface Listener { void finished(String tripId, boolean undo, Exception error); }
 
     static final class LastSaved {
         final String tripId, eventId, summary;
         final Bundle form;
+        final ReceiptImage receipt;
 
-        LastSaved(String tripId, String eventId, String summary, Bundle form) {
+        LastSaved(String tripId, String eventId, String summary, Bundle form, ReceiptImage receipt) {
             this.tripId = tripId;
             this.eventId = eventId;
             this.summary = summary;
             this.form = form == null ? null : new Bundle(form);
+            this.receipt = receipt;
         }
     }
 
@@ -62,12 +64,18 @@ final class QuickEntryDrafts {
     void finishSave(String tripId, Exception failure) {
         if (failure == null) clearForm(tripId);
         submitting.remove(tripId);
-        if (listener != null) listener.finished(tripId, failure);
+        if (listener != null) listener.finished(tripId, false, failure);
     }
 
-    void recordSaved(String tripId, String eventId, String summary, Bundle form) {
-        lastSaved = new LastSaved(tripId, eventId, summary, form);
+    boolean beginUndo(String tripId) { return submitting.add(tripId); }
+
+    void finishUndo(LastSaved saved, Exception failure) {
+        submitting.remove(saved.tripId);
+        if (failure == null) remember(saved.tripId, saved.form);
+        if (listener != null) listener.finished(saved.tripId, true, failure);
     }
+
+    void recordSaved(LastSaved saved) { lastSaved = saved; }
 
     LastSaved consumeLastSaved(String tripId) {
         if (lastSaved == null || !lastSaved.tripId.equals(tripId)) return null;

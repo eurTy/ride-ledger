@@ -18,7 +18,6 @@ import android.widget.TextView;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
@@ -44,9 +43,8 @@ final class TripReportView {
 
     private final Activity activity;
     private final LedgerStyle style;
-    private String convertedCurrency;
     private Map<String, String> convertedQuotes = Collections.emptyMap();
-    private Map<String, BigDecimal> convertedRates = Collections.emptyMap();
+    private CurrencyConversion conversion;
     private boolean showConverted;
     private Button modeToggle;
 
@@ -91,14 +89,8 @@ final class TripReportView {
 
         Runnable[] rebuild = new Runnable[1];
         BiConsumer<String, Map<String, String>> onConverted = (currency, quotes) -> {
-            Map<String, BigDecimal> parsed = new LinkedHashMap<>();
-            for (Map.Entry<String, String> entry : quotes.entrySet()) {
-                try { parsed.put(entry.getKey(), BigDecimal.ONE.divide(Money.exchangeRate(entry.getValue()), 16, RoundingMode.HALF_UP)); }
-                catch (IllegalArgumentException ignored) { }
-            }
-            convertedCurrency = currency;
+            conversion = new CurrencyConversion(currency, quotes);
             convertedQuotes = Collections.unmodifiableMap(new LinkedHashMap<>(quotes));
-            convertedRates = Collections.unmodifiableMap(parsed);
             showConverted = true;
             rebuild[0].run();
         };
@@ -109,7 +101,7 @@ final class TripReportView {
             buildReport(body, statistics, executor, convert);
         };
         modeToggle.setOnClickListener(view -> {
-            if (convertedCurrency == null) return;
+            if (conversion == null) return;
             LedgerStyle.hapticTick(view);
             showConverted = !showConverted;
             rebuild[0].run();
@@ -126,13 +118,13 @@ final class TripReportView {
 
     private void updateModeToggle() {
         if (modeToggle == null) return;
-        if (convertedCurrency == null) {
+        if (conversion == null) {
             modeToggle.setVisibility(View.GONE);
             return;
         }
         modeToggle.setVisibility(View.VISIBLE);
         modeToggle.setText(showConverted ? "切到换算前" : "切到换算后");
-        modeToggle.setContentDescription(showConverted ? "切换到换算前原币种视图" : "切换到换算后" + convertedCurrency + "视图");
+        modeToggle.setContentDescription(showConverted ? "切换到换算前原币种视图" : "切换到换算后" + conversion.target + "视图");
         modeToggle.setTextColor(showConverted ? style.accentBlue : style.primary);
         modeToggle.setBackground(style.ripple(
                 style.rounded(showConverted ? style.accentBlueBg : style.selected, 0, LedgerStyle.PILL_RADIUS),
@@ -156,9 +148,9 @@ final class TripReportView {
         String scope = statistics.pending ? "仅统计已同步账目 · 还有账目待同步"
                 : solo ? "本机账目统计" : "已同步账目统计";
         caption(summary, scope, statistics.pending ? style.warning : style.muted);
-        if (convertedCurrency != null) {
+        if (conversion != null) {
             String modeNote = showConverted
-                    ? "当前视图：换算后（" + convertedCurrency + "）" + rateSummary()
+                    ? "当前视图：换算后（" + conversion.target + "）" + rateSummary()
                     : "当前视图：换算前（原币种），点右上角可一键切回换算后";
             caption(summary, modeNote, showConverted ? style.accentBlue : style.primary);
         }
@@ -178,15 +170,15 @@ final class TripReportView {
     }
 
     private void addSettlementActions(LinearLayout body, TripStatistics statistics, Executor executor, Runnable convert) {
-        boolean convertedMode = showConverted && convertedCurrency != null;
+        boolean convertedMode = showConverted && conversion != null;
         List<LedgerSettlement.Debt> debts = convertedMode
-                ? statistics.report.settlement.convert(convertedCurrency, convertedQuotes)
+                ? statistics.report.settlement.convert(conversion.target, convertedQuotes)
                 : statistics.report.settlement.byCurrency();
-        String shareCurrency = convertedMode ? convertedCurrency : "";
+        String shareCurrency = convertedMode ? conversion.target : "";
         Map<String, String> shareQuotes = convertedMode ? convertedQuotes : Collections.emptyMap();
         if (convertedMode) {
             LinearLayout settlementCard = card(body, false);
-            settlementCard.addView(style.heading("结算预览（已折算为 " + convertedCurrency + "）", LedgerStyle.SECTION_TITLE));
+            settlementCard.addView(style.heading("结算预览（已折算为 " + conversion.target + "）", LedgerStyle.SECTION_TITLE));
             if (debts.isEmpty()) {
                 caption(settlementCard, "折算后无需转账", style.muted);
             } else {
@@ -211,7 +203,7 @@ final class TripReportView {
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(FULL, WRAP);
         size.topMargin = style.dp(LedgerStyle.CONTROL_GAP);
         summary.addView(style.heading(totals.title, LedgerStyle.SECTION_TITLE), size);
-        SortedMap<String, BigInteger> merged = showConverted && convertedCurrency != null ? new TreeMap<>() : null;
+        SortedMap<String, BigInteger> merged = showConverted && conversion != null ? new TreeMap<>() : null;
         for (LedgerReport.Entry entry : totals.entries) {
             if ("支出笔数".equals(entry.label)) {
                 caption(summary, entry.value + "支出", style.muted);
@@ -262,39 +254,16 @@ final class TripReportView {
         int count = 0;
         for (Map.Entry<String, String> entry : convertedQuotes.entrySet()) {
             if (count++ > 0) sb.append("、");
-            sb.append("1 ").append(convertedCurrency).append("=").append(entry.getValue()).append(" ").append(entry.getKey());
+            sb.append("1 ").append(conversion.target).append("=").append(entry.getValue()).append(" ").append(entry.getKey());
         }
         return sb.toString();
     }
 
     private List<LedgerReport.AmountColumn> convertColumns(List<LedgerReport.AmountColumn> columns) {
-        if (!showConverted || convertedCurrency == null) return columns;
-        int targetScale = Money.scale(convertedCurrency);
+        if (!showConverted || conversion == null) return columns;
         List<LedgerReport.AmountColumn> converted = new ArrayList<>(columns.size());
         for (LedgerReport.AmountColumn column : columns) {
-            BigDecimal sum = BigDecimal.ZERO;
-            boolean hasConverted = false;
-            SortedMap<String, BigInteger> nextValues = new TreeMap<>();
-            for (Map.Entry<String, BigInteger> item : column.values.entrySet()) {
-                String source = item.getKey();
-                if (source.equals(convertedCurrency)) {
-                    sum = sum.add(new BigDecimal(item.getValue()));
-                    hasConverted = true;
-                } else {
-                    BigDecimal rate = convertedRates.get(source);
-                    if (rate != null) {
-                        BigDecimal factor = rate.scaleByPowerOfTen(targetScale - Money.scale(source));
-                        sum = sum.add(factor.multiply(new BigDecimal(item.getValue())));
-                        hasConverted = true;
-                    } else {
-                        nextValues.put(source, item.getValue());
-                    }
-                }
-            }
-            if (hasConverted) {
-                nextValues.put(convertedCurrency, sum.setScale(0, RoundingMode.HALF_UP).toBigInteger());
-            }
-            converted.add(new LedgerReport.AmountColumn(column.label, nextValues));
+            converted.add(new LedgerReport.AmountColumn(column.label, conversion.convertColumn(column.values)));
         }
         return converted;
     }
