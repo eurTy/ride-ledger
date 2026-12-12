@@ -9,11 +9,13 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inspector.WindowInspector;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -166,6 +168,7 @@ final class PeerUiChecks {
                                 chip.getParent().getParent() instanceof android.widget.HorizontalScrollView,
                                 "filters must share a horizontal scroll track");
                     }
+                    checkCashCurrencyStrip(activity);
                 });
                 companion.add(peer.id, "opening", new JSONObject().put("person", peer.localPerson)
                         .put("currency", "USD").put("amount", 1000));
@@ -279,16 +282,26 @@ final class PeerUiChecks {
                 String firstTrip = first.name, secondTrip = second.name;
                 instrumentation.runOnMainSync(() -> {
                     View root = activity.getWindow().getDecorView();
+                    requireQuickTripTitle(root, firstTrip);
                     amount(root).setText("31.");
                     labeledInput(root, "备注（可选）").setText("甲的草稿");
                     labeledInput(root, "货币").setText("U");
                     clickDraftPages(activity, "复盘", "记账", "旅行", "记账");
                     requireDraft(activity, "31.", "甲的草稿");
                     require("U".contentEquals(labeledInput(activity.getWindow().getDecorView(), "货币").getText()), "partial currency was lost");
-                    clickDraftPages(activity, "旅行", secondTrip);
+                    clickDraftPages(activity, "旅行");
+                    root = activity.getWindow().getDecorView();
+                    View firstCard = text(root, firstTrip);
+                    ScrollView trips = firstCard == null ? null : containingScroll(firstCard);
+                    require(trips != null && text(trips, secondTrip) != null &&
+                            text(root, "导入账本备份") != null && text(trips, "导入账本备份") == null &&
+                            text(root, "旅行") != null && text(trips, "旅行") == null,
+                            "trip cards must scroll independently of tools and navigation");
+                    clickDraftPages(activity, secondTrip);
                     requireDraft(activity, "", "");
 
                     root = activity.getWindow().getDecorView();
+                    requireQuickTripTitle(root, secondTrip);
                     amount(root).setText("0");
                     labeledInput(root, "备注（可选）").setText("乙的草稿");
                     clickDraftPages(activity, "保存", "复盘", "记账");
@@ -317,6 +330,12 @@ final class PeerUiChecks {
                 instrumentation.waitForIdleSync();
             }
         }
+    }
+
+    private static void requireQuickTripTitle(View root, String tripName) {
+        TextView title = text(root, tripName);
+        require(title != null && !title.isClickable() && !title.hasOnClickListeners() &&
+                description(root, "切换旅行，" + tripName) == null, "expected a static quick-entry title for " + tripName);
     }
 
     private static void clickDraftPages(Activity activity, String... labels) {
@@ -1015,7 +1034,12 @@ final class PeerUiChecks {
         instrumentation.runOnMainSync(() -> {
             View root = activity.getWindow().getDecorView();
             View badge = description(root, current);
-            require(badge instanceof ConnectionBadge && badge.performClick(), "review badge could not request a reconnection");
+            require(badge instanceof ConnectionBadge && badge.getBackground() == null,
+                    "review connection status should sit directly on the page");
+            require(((ConnectionBadge) badge).getMinHeight() >= new LedgerStyle(activity).dp(48)
+                            && badge.isLongClickable(),
+                    "inline connection status lost its touch target or details gesture");
+            require(badge.performClick(), "review badge could not request a reconnection");
             require(description(root, "正在查找队友。点击重新连接") == badge,
                     "review badge did not immediately replace the previous status with searching");
         });
@@ -1219,6 +1243,54 @@ final class PeerUiChecks {
         while (card instanceof View && ((View) card).getBackground() == null) card = card.getParent();
         require(card instanceof ViewGroup && card != root, "review section missing: " + title);
         return (ViewGroup) card;
+    }
+
+    private static void checkCashCurrencyStrip(Activity activity) {
+        LedgerStyle style = new LedgerStyle(activity);
+        List<String> codes = Arrays.asList("CNY", "USD", "EUR", "JPY", "GBP", "THB");
+        for (int count : new int[]{2, 5, 6}) {
+            List<String> changes = new java.util.ArrayList<>();
+            CashCurrencyStrip strip = new CashCurrencyStrip(activity, style, codes.subList(0, count), changes::add);
+            FrameLayout host = new FrameLayout(activity);
+            host.addView(strip, -1, -2);
+            int available = 10 * style.dp(56); // Exact halves and fifths at any density.
+            int width = available + strip.getPaddingLeft() + strip.getPaddingRight();
+            host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+            host.layout(0, 0, width, host.getMeasuredHeight());
+            int slot = available / Math.min(count, 5);
+            for (int i = 0; i < count; i++)
+                require(text(strip, codes.get(i)).getWidth() == slot, "unequal cash currency tabs for " + count + " currencies");
+            strip.scrollTo(width, 0);
+            require(strip.getScrollX() == (count > 5 ? slot : 0), "unexpected cash currency scroll range for " + count);
+            if (count < 6) continue;
+            strip.scrollTo(0, 0);
+            for (int end : new int[]{MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP}) {
+                long down = SystemClock.uptimeMillis();
+                touchCurrency(strip, down, MotionEvent.ACTION_DOWN, "CNY");
+                touchCurrency(strip, down, MotionEvent.ACTION_MOVE, "USD");
+                touchCurrency(strip, down, MotionEvent.ACTION_MOVE, "JPY");
+                require(changes.isEmpty() && text(strip, "CNY").isSelected() &&
+                        text(strip, "JPY").getCurrentTextColor() == style.primary, "currency drag did not preview independently");
+                touchCurrency(strip, down, end, "JPY");
+                if (end == MotionEvent.ACTION_CANCEL)
+                    require(changes.isEmpty() && text(strip, "CNY").isSelected() &&
+                            text(strip, "CNY").getCurrentTextColor() == style.primary, "cancelled currency drag changed selection");
+            }
+            require(changes.equals(Arrays.asList("JPY")) && text(strip, "JPY").isSelected(),
+                    "currency drag must commit only its final destination once");
+            require(text(strip, "USD").performClick() && changes.equals(Arrays.asList("JPY", "USD")),
+                    "cash currency click failed after a drag");
+        }
+    }
+
+    private static void touchCurrency(CashCurrencyStrip strip, long down, int action, String code) {
+        TextView tab = text(strip, code);
+        Rect bounds = new Rect();
+        tab.getDrawingRect(bounds);
+        strip.offsetDescendantRectToMyCoords(tab, bounds);
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0);
+        try { strip.dispatchTouchEvent(event); }
+        finally { event.recycle(); }
     }
 
     private static void checkCashBalanceGroups(ViewGroup card, String currency, String teamAmount,
@@ -1705,6 +1777,8 @@ final class PeerUiChecks {
                 if (record == null) return;
                 View dot = record.findViewById(R.id.ledger_pending_dot);
                 matched.set(dot != null && (dot.getVisibility() == View.VISIBLE) == pending &&
+                        (!pending || (dot.isLaidOut() && dot.getTop() < record.getHeight() / 4 &&
+                                dot.getLeft() > record.getWidth() * 3 / 4)) &&
                         ((GradientDrawable) dot.getBackground()).getColor().getDefaultColor() == new LedgerStyle(activity).pendingDot &&
                         record.getContentDescription().toString().endsWith("，待同步") == pending);
             });

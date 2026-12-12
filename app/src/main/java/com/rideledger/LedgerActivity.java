@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.view.MotionEvent;
 import android.view.View;
 
 import java.util.Arrays;
@@ -12,6 +13,13 @@ import java.util.Arrays;
 abstract class LedgerActivity extends Activity {
     private static final String PREF = "appearance", MODE = "night_mode";
     private static final int[] MODES = {0, Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES};
+    private final FormInput.TapAway tapAway = new FormInput.TapAway();
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        boolean handled = super.dispatchTouchEvent(event);
+        tapAway.observe(getWindow(), event);
+        return handled;
+    }
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);

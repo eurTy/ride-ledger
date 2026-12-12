@@ -473,8 +473,8 @@ final class TripReportView {
     private LinearLayout summaryCard(LinearLayout body) {
         LinearLayout card = column();
         int inset = style.dp(LedgerStyle.PAGE_INSET);
-        card.setPadding(inset, inset, inset, inset);
         style.panel(card, LedgerStyle.CARD_RADIUS);
+        card.setPadding(inset, inset, inset, inset);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(FULL, WRAP);
         size.bottomMargin = style.dp(LedgerStyle.SECTION_GAP);
         body.addView(card, size);

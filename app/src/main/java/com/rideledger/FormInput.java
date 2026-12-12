@@ -9,7 +9,10 @@ import android.text.InputFilter;
 import android.text.InputType;
 import android.text.Spanned;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
@@ -21,6 +24,55 @@ import java.util.Locale;
 
 final class FormInput {
     private FormInput() { }
+
+    /** Observe taps after normal dispatch, so the original button or field still gets the gesture. */
+    static final class TapAway {
+        private final Rect bounds = new Rect();
+        private View field;
+        private float downX, downY;
+        private int slop;
+
+        void observe(Window window, MotionEvent event) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                field = null;
+                View focus = window.getCurrentFocus();
+                if (!(focus instanceof EditText)) return;
+                downX = event.getX();
+                downY = event.getY();
+                if (inEditor(focus.getRootView(), (int) downX, (int) downY)) return;
+                slop = ViewConfiguration.get(focus.getContext()).getScaledTouchSlop();
+                field = focus;
+                return;
+            }
+            if (field == null) return;
+            float dx = event.getX() - downX, dy = event.getY() - downY;
+            if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN
+                    || dx * dx + dy * dy > slop * slop) {
+                field = null;
+            } else if (action == MotionEvent.ACTION_UP) {
+                View original = field;
+                field = null;
+                if (original == window.getCurrentFocus() && original.isAttachedToWindow()) {
+                    hideSystemKeyboard(original);
+                    original.clearFocus();
+                }
+            }
+        }
+
+        private boolean inEditor(View view, int x, int y) {
+            if (view.getVisibility() != View.VISIBLE || !view.getGlobalVisibleRect(bounds)
+                    || !bounds.contains(x, y)) return false;
+            if (view instanceof LedgerKeyboard || view instanceof EditText) return true;
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                    if (inEditor(group.getChildAt(i), x, y)) return true;
+                }
+            }
+            return false;
+        }
+    }
 
     /** The two custom pads use EditText's own key listener and filters, even with a physical keyboard. */
     private abstract static class PadField extends EditText {

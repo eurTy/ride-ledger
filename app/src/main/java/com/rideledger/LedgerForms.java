@@ -7,6 +7,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -509,9 +510,24 @@ final class LedgerForms {
         dismissCurrencyMenu();
         LedgerKeyboard[] sheetKeyboard = new LedgerKeyboard[1];
         Dialog dialog = new Dialog(activity) {
-            @Override public void onBackPressed() {
+            private final FormInput.TapAway tapAway = new FormInput.TapAway();
+
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                boolean handled = super.dispatchTouchEvent(event);
+                tapAway.observe(getWindow(), event);
+                return handled;
+            }
+
+            // Back and taps on the scrim go through cancel(). The explicit buttons use dismiss().
+            @Override public void cancel() {
                 if (sheetKeyboard[0] != null && sheetKeyboard[0].dismiss()) return;
-                super.onBackPressed();
+                View field = getCurrentFocus();
+                if (field instanceof EditText && FormInput.keyboardVisible(field)) {
+                    FormInput.hideSystemKeyboard(field);
+                    field.clearFocus();
+                    return;
+                }
+                super.cancel();
             }
         };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

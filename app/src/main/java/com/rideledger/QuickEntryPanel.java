@@ -2,7 +2,7 @@ package com.rideledger;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
-import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextPaint;
@@ -71,8 +71,8 @@ final class QuickEntryPanel extends LinearLayout {
         entryCard = new LinearLayout(activity);
         entryCard.setOrientation(LinearLayout.VERTICAL);
         int inset = dp(LedgerStyle.PAGE_INSET);
-        entryCard.setPadding(inset, dp(16), inset, dp(16));
         style.panel(entryCard, LedgerStyle.CARD_RADIUS);
+        entryCard.setPadding(inset, dp(16), inset, dp(16));
         addView(entryCard, fullWidth(LedgerStyle.SECTION_GAP));
 
         amountArea = new FrameLayout(activity);
@@ -362,8 +362,8 @@ final class QuickEntryPanel extends LinearLayout {
 
         cashCard = new LinearLayout(activity);
         cashCard.setOrientation(LinearLayout.VERTICAL);
-        cashCard.setPadding(inset, dp(14), inset, dp(14));
         style.panel(cashCard, LedgerStyle.CARD_RADIUS);
+        cashCard.setPadding(inset, dp(14), inset, dp(14));
         addView(cashCard, fullWidth(0));
         cashCaption = style.sectionHeading("现金管理");
         cashCard.addView(cashCaption, fullWidth(0));
@@ -420,7 +420,7 @@ final class QuickEntryPanel extends LinearLayout {
         amount.setTextSize(between(40, LedgerStyle.ENTRY_AMOUNT));
         preferredAmountSize = amount.getTextSize();
         amount.setMinimumHeight(dp(between(48, 72)));
-        currency.setTextSize(between(16, 17));
+        currency.setTextSize(17);
         payerBadge.setTextSize(between(15, 17));
         payerRow.setMinimumHeight(dp(44));
         int segmentSp = between(13, 15);
@@ -445,31 +445,25 @@ final class QuickEntryPanel extends LinearLayout {
 
     private void fitAmountColumns(int contentWidth) {
         if (amountRow.getVisibility() != VISIBLE) return;
-        int gap = dp(LedgerStyle.CONTROL_GAP);
-        int available = contentWidth - amountArea.getPaddingLeft() - amountArea.getPaddingRight();
-        int codeMinimum = LedgerStyle.textWidth(currency, "WWW")
-                + currencyInput.historyButton.getLayoutParams().width + dp(2);
+        // Reserve the same end column for all codes, including while the number pad is open.
+        int gap = dp(20);
+        int available = Math.max(1, contentWidth - amountArea.getPaddingLeft() - amountArea.getPaddingRight());
+        int codeWidth = Math.min(available / 2, LedgerStyle.textWidth(currency, "WWW")
+                + currencyInput.historyButton.getLayoutParams().width + dp(4));
+        if (currencyBox.getLayoutParams().width != codeWidth) {
+            amountBox.setLayoutParams(new LayoutParams(0, -2, 1));
+            LayoutParams code = new LayoutParams(codeWidth, -2);
+            code.setMarginStart(gap);
+            currencyBox.setLayoutParams(code);
+        }
         measurePaint.set(amount.getPaint());
         measurePaint.setTextSize(preferredAmountSize);
         CharSequence entered = amount.getText();
         float amountTextWidth = Math.max(measurePaint.measureText("0.00"),
                 measurePaint.measureText(entered, 0, Math.min(64, entered.length())));
         int amountPadding = amount.getCompoundPaddingLeft() + amount.getCompoundPaddingRight() + dp(7);
-        int sameLine = available - codeMinimum - gap;
-        boolean stack = amountTextWidth * .74f + amountPadding > sameLine;
-        int limit = Math.max(1, stack ? available : sameLine);
-        int amountWidth = Math.min(limit, (int) Math.ceil(amountTextWidth) + amountPadding);
-        int orientation = stack ? VERTICAL : HORIZONTAL;
-        if (amountRow.getOrientation() != orientation || amountBox.getLayoutParams().width != amountWidth
-                || currencyBox.getLayoutParams().width != codeMinimum) {
-            amountRow.setOrientation(orientation);
-            amountBox.setLayoutParams(new LayoutParams(amountWidth, -2));
-            LayoutParams code = new LayoutParams(Math.min(codeMinimum, available), -2);
-            if (stack) code.topMargin = gap;
-            else code.setMarginStart(gap);
-            currencyBox.setLayoutParams(code);
-        }
-        float scale = Math.max(.68f, Math.min(1f, (limit - amountPadding) / amountTextWidth));
+        int limit = available - codeWidth - gap - amountPadding;
+        float scale = Math.max(.4f, Math.min(1f, limit / amountTextWidth));
         float fontSize = preferredAmountSize * scale;
         if (Math.abs(fontSize - amount.getTextSize()) >= .5f)
             amount.setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize);
@@ -579,9 +573,10 @@ final class QuickEntryPanel extends LinearLayout {
             TextView chip = (TextView) categoryChips.getChildAt(i);
             boolean selected = chip.getTag() == current;
             chip.setSelected(selected);
-            chip.setTextColor(selected ? style.onPrimary : style.ink);
+            chip.setTextColor(style.ink);
             chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(chip.getCurrentTextColor()));
-            Drawable pill = style.rounded(selected ? style.primary : style.soft, 0, LedgerStyle.PILL_RADIUS);
+            GradientDrawable pill = style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS);
+            if (selected) pill.setStroke(dp(1), style.ink);
             chip.setBackground(new android.graphics.drawable.InsetDrawable(
                     style.ripple(pill, LedgerStyle.PILL_RADIUS), 0, dp(4), 0, dp(4)));
             chip.setPadding(dp(11), dp(4), dp(11), dp(4));

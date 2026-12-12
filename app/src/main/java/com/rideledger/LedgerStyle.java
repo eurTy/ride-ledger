@@ -156,8 +156,8 @@ final class LedgerStyle {
     SelectionTrack choiceTrack() {
         SelectionTrack track = new SelectionTrack(context, rounded(selected, stroke, PILL_RADIUS));
         int inset = dp(3);
-        track.setPadding(inset, inset, inset, inset);
         track.setBackground(rounded(soft, 0, PILL_RADIUS + 2));
+        track.setPadding(inset, inset, inset, inset);
         return track;
     }
 
@@ -222,15 +222,23 @@ final class LedgerStyle {
     }
 
     static void appear(View view) {
+        appear(view, false);
+    }
+
+    static void appear(View view, boolean fromBottom) {
         if (!ValueAnimator.areAnimatorsEnabled()) return;
         view.setAlpha(0f);
-        view.setTranslationY(-8 * view.getResources().getDisplayMetrics().density);
+        view.setTranslationY((fromBottom ? 8 : -8) * view.getResources().getDisplayMetrics().density);
         view.animate().alpha(1).translationY(0).setDuration(200).setInterpolator(EASE).start();
     }
 
     static void notice(android.app.Activity activity, String value) {
+        notice(activity, value, null);
+    }
+
+    static void notice(android.app.Activity activity, String value, android.widget.FrameLayout bottomHost) {
         if (activity.isFinishing() || activity.isDestroyed()) return;
-        android.widget.FrameLayout host = activity.findViewById(android.R.id.content);
+        android.widget.FrameLayout host = bottomHost != null ? bottomHost : activity.findViewById(android.R.id.content);
         if (host == null || !activity.hasWindowFocus()) {
             android.widget.Toast.makeText(activity, value, android.widget.Toast.LENGTH_SHORT).show();
             return;
@@ -242,16 +250,16 @@ final class LedgerStyle {
         toast.setTag("ledger-notice");
         toast.setTypeface(MEDIUM);
         toast.setGravity(Gravity.CENTER);
-        toast.setBackground(style.menu());
+        style.feedbackSurface(toast, false);
         toast.setElevation(style.dp(8));
-        toast.setPadding(style.dp(18), style.dp(11), style.dp(18), style.dp(11));
         toast.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         android.widget.FrameLayout.LayoutParams size = new android.widget.FrameLayout.LayoutParams(-2, -2,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                (bottomHost == null ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL);
         int gap = style.dp(16);
-        size.setMargins(gap, gap + (host.getChildCount() > 0 ? host.getChildAt(0).getPaddingTop() : 0), gap, 0);
+        if (bottomHost != null) size.setMargins(gap, 0, gap, style.dp(8));
+        else size.setMargins(gap, gap + (host.getChildCount() > 0 ? host.getChildAt(0).getPaddingTop() : 0), gap, 0);
         host.addView(toast, size);
-        appear(toast);
+        appear(toast, bottomHost != null);
         toast.postDelayed(() -> {
             if (toast.getParent() == host) toast.animate().alpha(0).setDuration(145)
                     .withEndAction(() -> host.removeView(toast)).start();
@@ -308,6 +316,13 @@ final class LedgerStyle {
     }
 
     Drawable menu() { return context.getDrawable(R.drawable.ledger_menu_background); }
+
+    /** A menu drawable includes popup padding. Feedback always owns its final content insets. */
+    void feedbackSurface(View view, boolean withAction) {
+        view.setBackground(menu());
+        int vertical = dp(withAction ? 9 : 11);
+        view.setPaddingRelative(dp(18), vertical, dp(withAction ? 12 : 18), vertical);
+    }
 
     TextView text(CharSequence value, int sp, int color) {
         TextView view = new TextView(context);
@@ -498,11 +513,12 @@ final class LedgerStyle {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBaselineAligned(false);
         boolean compact = context.getResources().getConfiguration().screenHeightDp < 700;
-        row.setMinimumHeight(dp(compact ? 44 : 56));
+        row.setPadding(0, dp(compact ? 6 : 10), 0, dp(compact ? 8 : 12));
         TextView heading = heading(name, compact ? 24 : TRIP_TITLE);
         heading.setIncludeFontPadding(false);
-        int pad = dp(compact ? 2 : 6);
-        heading.setPadding(0, pad, 0, pad);
+        heading.setMinHeight(dp(48));
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPadding(0, 0, 0, 0);
         LinearLayout.LayoutParams titleWidth = new LinearLayout.LayoutParams(0, -2, 1);
         titleWidth.gravity = Gravity.CENTER_VERTICAL;
         row.addView(heading, titleWidth);

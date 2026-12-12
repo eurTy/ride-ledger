@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -108,12 +109,36 @@ final class QuickEntryRegressionChecks {
             try {
                 await(instrumentation, activity, root -> root.hasWindowFocus() && input(root, "货币") != null,
                         "quick entry keyboard failed to start");
+                int[] codeOrigin = new int[2];
                 instrumentation.runOnMainSync(() -> {
                     View root = activity.getWindow().getDecorView();
+                    input(root, "货币").getLocationInWindow(codeOrigin);
                     View keys = find(root, view -> view instanceof LedgerKeyboard);
                     require(keys != null, "missing keyboard");
                     replaceWithKeys(keys, input(root, "货币"), "CNY", "USD");
                     replaceWithKeys(keys, input(root, "支付金额"), "75.10", "384.75");
+                    input(root, "支付金额").setText("123456789.50");
+                });
+                instrumentation.waitForIdleSync();
+                instrumentation.runOnMainSync(() -> {
+                    View root = activity.getWindow().getDecorView();
+                    EditText amount = input(root, "支付金额");
+                    int[] code = new int[2], number = new int[2];
+                    input(root, "货币").getLocationInWindow(code);
+                    amount.getLocationInWindow(number);
+                    require(code[0] == codeOrigin[0] && code[0] - number[0] - amount.getWidth()
+                                    >= new LedgerStyle(activity).dp(16),
+                            "typing a long amount shifted the currency or removed its gap");
+                    require(amount.hasFocus(), "long amount lost keyboard focus");
+                    long now = SystemClock.uptimeMillis();
+                    for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                        MotionEvent event = MotionEvent.obtain(now, now, action, 2, number[1] + amount.getHeight() / 2f, 0);
+                        try { activity.dispatchTouchEvent(event); }
+                        finally { event.recycle(); }
+                    }
+                    require(!amount.hasFocus() && !find(root, v -> v instanceof LedgerKeyboard).isShown() &&
+                                    "123456789.50".contentEquals(amount.getText()),
+                            "outside tap did not dismiss the pad and preserve the amount");
                 });
                 require(store.summary(trip.id).visible.isEmpty(), "typing created a ledger record");
             } finally {
@@ -160,7 +185,17 @@ final class QuickEntryRegressionChecks {
                 });
                 await(instrumentation, activity, root -> {
                     View undo = find(root, view -> matches(view, "撤销") && view.isShown());
-                    return undo != null && undo.performClick();
+                    if (undo == null || !undo.isLaidOut()) return false;
+                    View banner = (View) undo.getParent();
+                    View host = (View) banner.getParent();
+                    LedgerStyle style = new LedgerStyle(activity);
+                    require(banner.getPaddingStart() >= style.dp(16) && banner.getPaddingEnd() >= style.dp(12) &&
+                                    banner.getPaddingTop() >= style.dp(8) && banner.getPaddingBottom() >= style.dp(8),
+                            "undo banner text or action is too close to the menu drawable edge");
+                    require(banner.getBottom() <= host.getHeight() &&
+                                    host.getHeight() - banner.getBottom() <= style.dp(16),
+                            "undo must sit right above the dock");
+                    return undo.performClick();
                 }, "undo was not available");
                 await(instrumentation, activity, root -> {
                     EditText amount = input(root, "支付金额");

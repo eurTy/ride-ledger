@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -34,9 +35,8 @@ final class ConnectionBadge extends TextView {
         setMaxLines(2);
         setEllipsize(TextUtils.TruncateAt.END);
         setMinHeight(dp(LedgerStyle.COMPACT_HEIGHT));
-        setBackground(new android.graphics.drawable.InsetDrawable(
-                style.ripple(style.glass(LedgerStyle.PILL_RADIUS), LedgerStyle.PILL_RADIUS), 0, dp(6), 0, dp(6)));
-        setPadding(dp(11), 0, dp(11), 0);
+        setBackground(null);
+        setPaddingRelative(dp(8), 0, dp(8), 0);
         LedgerStyle.pressFeedback(this);
         setOnClickListener(view -> reconnect.run());
         setOnLongClickListener(view -> {
@@ -115,7 +115,8 @@ final class ConnectionBadge extends TextView {
         mark.setBounds(0, 0, dp(12), dp(12));
         int start = text.length();
         text.append('\ufffc');
-        text.setSpan(new ImageSpan(mark, ImageSpan.ALIGN_BOTTOM), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int alignment = Build.VERSION.SDK_INT >= 29 ? ImageSpan.ALIGN_CENTER : ImageSpan.ALIGN_BOTTOM;
+        text.setSpan(new ImageSpan(mark, alignment), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private int dp(int value) { return style.dp(value); }

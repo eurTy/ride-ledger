@@ -45,8 +45,18 @@ final class SelectionTrack extends LinearLayout {
         super.onMeasure(widthSpec, heightSpec);
     }
 
+    /** Follow a pointer without committing a choice or starting a new animation on every move. */
+    void preview(float index) {
+        if (motion != null) {
+            motion.cancel();
+            motion = null;
+        }
+        position = Math.max(0f, Math.min(index, getChildCount() - 1));
+        invalidate();
+    }
+
     void select(int index) {
-        if (index == selectedIndex) return;
+        if (index == selectedIndex && (position == index || motion != null && motion.isRunning())) return;
         if (motion != null) motion.cancel();
         boolean animate = index >= 0 && selectedIndex >= 0 && ValueAnimator.areAnimatorsEnabled();
         selectedIndex = index;

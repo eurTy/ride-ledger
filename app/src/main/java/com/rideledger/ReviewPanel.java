@@ -18,6 +18,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -159,56 +160,16 @@ final class ReviewPanel extends ListView {
             return;
         }
         List<String> currencies = new ArrayList<>(currencySet);
-        String[] selected = {currencies.get(0)};
         LinearLayout content = column();
         if (currencies.size() > 1) {
-            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(getContext());
-            scroll.setHorizontalScrollBarEnabled(false);
-            scroll.setOverScrollMode(OVER_SCROLL_NEVER);
-            SelectionTrack tabRow = style.choiceTrack();
-            List<TextView> tabs = new ArrayList<>(currencies.size());
-            for (int i = 0; i < currencies.size(); i++) {
-                String cur = currencies.get(i);
-                TextView tab = style.text(cur, LedgerStyle.CAPTION, style.muted);
-                tab.setTypeface(LedgerStyle.MEDIUM);
-                tab.setIncludeFontPadding(false);
-                tab.setGravity(Gravity.CENTER);
-                tab.setMinHeight(dp(44));
-                tab.setPadding(dp(16), dp(6), dp(16), dp(6));
-                tab.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
-                tab.setFocusable(true);
-                tabRow.addView(tab, new LinearLayout.LayoutParams(-2, -2));
-                tabs.add(tab);
-            }
-            scroll.addView(tabRow, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
-            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-            sp.topMargin = dp(7);
-            sp.bottomMargin = dp(7);
-            card.addView(scroll, sp);
-
-            Runnable renderTabs = () -> {
-                for (int i = 0; i < currencies.size(); i++) {
-                    boolean active = currencies.get(i).equals(selected[0]);
-                    TextView tab = tabs.get(i);
-                    tab.setSelected(active);
-                    if (active) tabRow.select(i);
-                    tab.setTextColor(active ? style.primary : style.muted);
-                }
-            };
-            Runnable renderContent = () -> populateBalanceCurrency(content, model, selected[0]);
-            for (int i = 0; i < currencies.size(); i++) {
-                String cur = currencies.get(i);
-                tabs.get(i).setOnClickListener(v -> {
-                    LedgerStyle.hapticTick(v);
-                    selected[0] = cur;
-                    renderTabs.run();
-                    renderContent.run();
-                });
-            }
-            renderTabs.run();
+            CashCurrencyStrip strip = new CashCurrencyStrip(getContext(), style, currencies,
+                    code -> populateBalanceCurrency(content, model, code));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+            size.topMargin = size.bottomMargin = dp(7);
+            card.addView(strip, size);
         } else content.setPadding(0, dp(8), 0, 0);
         card.addView(content, fullMargin());
-        populateBalanceCurrency(content, model, selected[0]);
+        populateBalanceCurrency(content, model, currencies.get(0));
     }
 
     private void populateBalanceCurrency(LinearLayout content, LedgerReview model, String cur) {
@@ -356,11 +317,11 @@ final class ReviewPanel extends ListView {
             setHorizontalScrollBarEnabled(false);
             setFillViewport(true);
             setOverScrollMode(OVER_SCROLL_NEVER);
-            setPadding(0, dp(4), 0, dp(4));
             // Keep the outer pill intact at either end of a scrolled row.
             android.graphics.drawable.Drawable pill = track.getBackground();
             track.setBackground(null);
             setBackground(new android.graphics.drawable.InsetDrawable(pill, 0, dp(4), 0, dp(4)));
+            setPadding(0, dp(4), 0, dp(4));
             setClipToOutline(true);
             addView(track, new LayoutParams(-2, -2));
             for (int i = 0; i < KEYS.length; i++) {
@@ -741,20 +702,22 @@ final class ReviewPanel extends ListView {
     }
 
     /** Keep ordinary rows in two columns. Move wide values below the metadata before either can clip. */
-    private final class RecordCard extends LinearLayout {
+    private final class RecordCard extends FrameLayout {
         private final android.graphics.Paint linePaint = new android.graphics.Paint();
         final View statusDot;
         final TextView type, time, details, money, note, receiptStatus;
-        final LinearLayout receipt, left, right;
+        final LinearLayout receipt, columns, left, right;
         final ImageView thumbnail;
 
         RecordCard(boolean compact) {
             super(ReviewPanel.this.getContext());
             linePaint.setColor(style.divider);
-            setBaselineAligned(false);
-            setGravity(Gravity.CENTER_VERTICAL);
+            columns = new LinearLayout(getContext());
+            columns.setBaselineAligned(false);
+            columns.setGravity(Gravity.CENTER_VERTICAL);
             int gap = dp(compact ? 10 : 13);
-            setPadding(0, gap, 0, gap);
+            columns.setPadding(0, gap, 0, gap);
+            addView(columns, new FrameLayout.LayoutParams(-1, -2));
             left = column();
             type = style.text("", compact ? 14 : 15, style.ink);
             type.setTypeface(LedgerStyle.MEDIUM);
@@ -770,25 +733,23 @@ final class ReviewPanel extends ListView {
             left.addView(note);
             left.addView(time);
             left.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
 
             right = column();
             right.setGravity(Gravity.END);
-            LinearLayout line = new LinearLayout(getContext());
-            line.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
             money = style.text("", compact ? 17 : 19, style.title);
             money.setGravity(Gravity.END);
             money.setTypeface(LedgerStyle.MEDIUM);
             money.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            line.addView(money, new LinearLayout.LayoutParams(0, -2, 1));
+            right.addView(money, new LinearLayout.LayoutParams(-1, -2));
             statusDot = new View(getContext());
             statusDot.setId(R.id.ledger_pending_dot);
             statusDot.setBackground(style.rounded(style.pendingDot, 0, 4));
             statusDot.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams dotSize = new LinearLayout.LayoutParams(dp(5), dp(5));
-            dotSize.setMarginStart(dp(6));
-            line.addView(statusDot, dotSize);
-            right.addView(line, new LinearLayout.LayoutParams(-1, -2));
+            FrameLayout.LayoutParams dotSize = new FrameLayout.LayoutParams(dp(5), dp(5), Gravity.TOP | Gravity.END);
+            dotSize.topMargin = dp(4);
+            dotSize.setMarginEnd(dp(2));
+            addView(statusDot, dotSize);
             receipt = column();
             receipt.setGravity(Gravity.CENTER);
             receipt.setMinimumHeight(dp(44));
@@ -806,17 +767,17 @@ final class ReviewPanel extends ListView {
             receiptStatus = style.text("待同步", 11, style.muted);
             receiptStatus.setGravity(Gravity.CENTER);
             receipt.addView(receiptStatus, new LinearLayout.LayoutParams(-2, -2));
-            addView(right, new LinearLayout.LayoutParams(-2, -2));
+            columns.addView(right, new LinearLayout.LayoutParams(-2, -2));
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
             LedgerStyle.pressFeedback(this);
         }
 
         @Override protected void onMeasure(int widthSpec, int heightSpec) {
             int width = MeasureSpec.getSize(widthSpec);
-            int desired = Math.max(dp(64), LedgerStyle.textWidth(money) + dp(14));
+            int desired = Math.max(dp(64), LedgerStyle.textWidth(money) + dp(4));
             int minCopy = Math.min(dp(160), Math.max(dp(108), LedgerStyle.textWidth(time) + dp(8)));
             boolean stacked = width < minCopy + desired;
-            setOrientation(stacked ? VERTICAL : HORIZONTAL);
+            columns.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams description = (LinearLayout.LayoutParams) left.getLayoutParams();
             description.width = stacked ? -1 : 0;
             description.weight = stacked ? 0 : 1;
