@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path
-        android:fillColor="#FFF3D5"
-        android:pathData="M30,36 Q30,30 36,30 H73 L62,43 H45 V61 L30,70 Z M35,78 L53,67 V51 H66 L78,37 V72 Q78,78 72,78 Z" />
+    android:viewportWidth="2048" android:viewportHeight="2048">
+    <!-- Adaptive launchers show the middle 72 dp of this 108 dp layer. -->
+    <group android:pivotX="1024" android:pivotY="1024" android:scaleX="0.667" android:scaleY="0.667">
+        <path android:fillColor="#F6FAFC" android:pathData="@string/tourtab_left" />
+        <path android:fillColor="#94A3B5" android:pathData="@string/tourtab_right" />
+    </group>
 </vector>

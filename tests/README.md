@@ -1,6 +1,6 @@
 # 安卓回归测试
 
-运行 `node tests/run-android-sync.mjs`，在指定 Android 模拟器中安装隔离测试包。覆盖组队登记、账目规则、双向 TCP 补传、断线与去重、删除传播、混合货币付款、备份恢复和界面流程。见 [0.2.18 发布验证](../docs/android-0.2.18-validation.md)。
+运行 `node tests/run-android-sync.mjs`，在指定 Android 模拟器中安装隔离测试包。覆盖组队登记、账目规则、双向 TCP 补传、断线与去重、删除传播、混合货币付款、备份恢复和界面流程。见 [0.2.19 发布验证](../docs/android-0.2.19/README.md#版本验证)。
 
 - 用 `ANDROID_TEST_SERIAL` 指定设备序列号。
 - 整套测试在一次 instrumentation 调用中运行，包含 10,051 次操作的长账本。该调用最多等待 9 分钟，其他 ADB 调用仍为 3 分钟。执行报告位于 `build/android-sync-tests/report.json`。

@@ -123,17 +123,26 @@ public final class TeamSetupActivity extends LedgerActivity {
         main.post(tick);
     }
 
-    @Override protected void onStop() {
+    private void releaseSetup() {
         started = false;
         main.removeCallbacks(tick);
-        transport.stop();
+        if (transport != null) transport.stop();
+    }
+
+    @Override public void finish() {
+        super.finish();
+        // The returning ledger may need the same listener before the exit animation ends.
+        if (isFinishing()) releaseSetup();
+    }
+
+    @Override protected void onStop() {
+        releaseSetup();
         SyncBackground.foregroundLeft(this);
         super.onStop();
     }
 
     @Override protected void onDestroy() {
-        main.removeCallbacks(tick);
-        transport.stop();
+        releaseSetup();
         if (textInviteDialog != null) textInviteDialog.dismiss();
         decoder.shutdownNow();
         super.onDestroy();
@@ -164,6 +173,7 @@ public final class TeamSetupActivity extends LedgerActivity {
         scroll.setFillViewport(true);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
+        content.setClipToPadding(false);
         int pageInset = dp(LedgerStyle.PAGE_INSET);
         content.setPadding(pageInset, dp(LedgerStyle.CONTROL_GAP), pageInset, dp(24));
         scroll.addView(content);
@@ -176,7 +186,7 @@ public final class TeamSetupActivity extends LedgerActivity {
         content.addView(body, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(style.pageBackdrop());
+        root.setBackground(secondaryBackdrop(style));
         root.addView(style.topBar(heading, this::finish));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         FormInput.fitActivityWindow(getWindow(), root);
@@ -209,17 +219,21 @@ public final class TeamSetupActivity extends LedgerActivity {
         TextView tripTitle = style.sectionHeading(current.name);
         tripTitle.setMaxLines(2);
         tripTitle.setEllipsize(TextUtils.TruncateAt.END);
-        body.addView(tripTitle, new LinearLayout.LayoutParams(-1, -2));
-        count = text(body, "", 16, style.primary);
-        count.setTypeface(LedgerStyle.MEDIUM);
+        count = style.text("", LedgerStyle.CAPTION, style.muted);
+        style.statusMark(count, false);
+        count.setVisibility(View.GONE);
+        body.addView(style.fittingRow(tripTitle, count), new LinearLayout.LayoutParams(-1, -2));
         status = text(body, "", LedgerStyle.LABEL, style.muted);
         roster = text(body, "", LedgerStyle.BODY, style.ink);
+        roster.setLineSpacing(dp(LedgerStyle.ITEM_GAP), 1f);
         if (current.people() > 1) {
             qr = new ImageView(this);
             qr.setContentDescription("小队邀请二维码");
             qr.setAdjustViewBounds(true);
             qr.setMaxHeight(dp(248));
-            body.addView(qr, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams codeSize = new LinearLayout.LayoutParams(-1, -2);
+            codeSize.topMargin = codeSize.bottomMargin = dp(LedgerStyle.CONTROL_GAP);
+            body.addView(qr, codeSize);
             showInvitation(current);
             button(body, "令牌", LedgerStyle.Action.OUTLINE, () -> showTextInvite(current));
         }
@@ -254,7 +268,12 @@ public final class TeamSetupActivity extends LedgerActivity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24), 0, dp(24), 0);
         text(content, copied ? "已复制到剪贴板" : "可长按复制令牌", LedgerStyle.LABEL, style.primary);
-        text(content, code, LedgerStyle.LABEL, style.ink).setTextIsSelectable(true);
+        TextView token = text(content, code, LedgerStyle.LABEL, style.ink);
+        token.setTextIsSelectable(true);
+        token.setBackground(style.glass(LedgerStyle.CONTROL_RADIUS));
+        int inset = dp(12);
+        token.setPadding(inset, inset, inset, inset);
+        token.setLineSpacing(dp(2), 1f);
         scroll.addView(content);
         textInviteDialog = new AlertDialog.Builder(this).setTitle("令牌").setView(scroll)
                 .setPositiveButton("关闭", null).show();
@@ -386,7 +405,8 @@ public final class TeamSetupActivity extends LedgerActivity {
     }
 
     private void tripLabels(LinearLayout parent, LedgerStore.Trip current) {
-        text(parent, "旅行名称 · " + current.name, 16, style.title).setTypeface(LedgerStyle.MEDIUM);
+        text(parent, "旅行名称 · " + current.name, LedgerStyle.SECTION_TITLE, style.title)
+                .setTypeface(LedgerStyle.MEDIUM);
         text(parent, "组织者 · " + current.nameOf(current.member(0)), LedgerStyle.LABEL, style.muted);
     }
 
@@ -534,12 +554,16 @@ public final class TeamSetupActivity extends LedgerActivity {
     private RadioGroup choices(LinearLayout parent, String[] labels) {
         RadioGroup group = new RadioGroup(this);
         group.setOrientation(LinearLayout.VERTICAL);
+        ColorStateList selection = new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[0]},
+                new int[]{style.primary, style.muted});
         for (String label : labels) {
             RadioButton button = new RadioButton(this);
             button.setId(View.generateViewId());
             button.setText(label);
             button.setTextSize(LedgerStyle.BODY);
             button.setTextColor(style.ink);
+            button.setButtonTintList(selection);
             button.setMinHeight(dp(LedgerStyle.CONTROL_HEIGHT));
             button.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
             group.addView(button, new RadioGroup.LayoutParams(-1, -2));
@@ -554,10 +578,12 @@ public final class TeamSetupActivity extends LedgerActivity {
         body.addView(header, new LinearLayout.LayoutParams(-1, -2));
         header.setPadding(0, dp(10), 0, 0);
         TextView label = text(header, "小队人数", LedgerStyle.BODY, style.muted);
+        label.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_ledger_seats, 0, 0, 0);
+        label.setCompoundDrawablePadding(dp(LedgerStyle.CONTROL_GAP));
         label.setTypeface(LedgerStyle.MEDIUM);
         label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-        TextView value = text(header, "1 人", 16, style.primary);
-        value.setTypeface(LedgerStyle.MEDIUM);
+        TextView value = text(header, "1 人", LedgerStyle.LABEL, style.primary);
+        style.statusMark(value, false);
         value.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
         expected = new SeekBar(this);

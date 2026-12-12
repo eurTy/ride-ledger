@@ -25,7 +25,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -36,7 +35,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -178,32 +176,46 @@ final class LedgerStyle {
         return light;
     }
 
-    GradientDrawable glass(int radius) {
-        int highlight = context.getColor(R.color.ledger_glass_edge);
-        GradientDrawable plate = new GradientDrawable() {
-            private final android.graphics.Paint rim = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-            @Override public void draw(android.graphics.Canvas canvas) {
-                super.draw(canvas);
-                android.graphics.Rect b = getBounds();
-                float edge = Math.min(dp(radius), Math.min(b.height(), b.width()) * .5f);
-                rim.setColor(highlight);
-                rim.setStrokeWidth(1f);
-                canvas.drawLine(b.left + edge, b.top + 1.5f, b.right - edge, b.top + 1.5f, rim);
-            }
-        };
-        plate.setCornerRadius(dp(radius));
-        plate.setColor(context.getColor(R.color.ledger_glass));
-        plate.setStroke(1, stroke);
-        return plate;
+    Drawable glass(int radius) {
+        return new LedgerGlass(context, dp(radius), false);
     }
 
     void panel(View view, int radius) {
         view.setBackground(glass(radius));
-        view.setElevation(dp(night ? 5 : 3));
+        lift(view, night ? 8 : 7);
+    }
+
+    private void lift(View view, int elevation) {
+        view.setElevation(dp(elevation));
         if (Build.VERSION.SDK_INT >= 28) {
-            view.setOutlineAmbientShadowColor(night ? 0x80000000 : 0x190F172A);
-            view.setOutlineSpotShadowColor(night ? 0x80000000 : 0x210F172A);
+            view.setOutlineAmbientShadowColor(night ? 0x99000000 : 0x59445568);
+            view.setOutlineSpotShadowColor(night ? 0xC0000000 : 0x8A374656);
         }
+    }
+
+    /** Keep the visual capsule slim without shrinking its Android touch target. */
+    void floatingAction(Button button) {
+        int inset = dp(6);
+        Drawable face = ripple(new LedgerGlass(context, dp(PILL_RADIUS), true), PILL_RADIUS);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(face, 0, inset, 0, inset));
+        button.setPaddingRelative(dp(14), dp(10), dp(11), dp(10));
+        button.setMinHeight(dp(CONTROL_HEIGHT));
+        button.setMinimumHeight(dp(CONTROL_HEIGHT));
+        button.setIncludeFontPadding(false);
+        lift(button, 5);
+    }
+
+    void statusMark(TextView mark, boolean count) {
+        mark.setIncludeFontPadding(false);
+        mark.setGravity(Gravity.CENTER);
+        mark.setTypeface(MEDIUM);
+        mark.setTextColor(context.getColor(R.color.ledger_chip_text));
+        mark.setBackground(rounded(context.getColor(R.color.ledger_chip), night ? stroke : 0, PILL_RADIUS));
+        int height = dp(count ? 21 : 28);
+        mark.setMinHeight(height);
+        mark.setMinWidth(height);
+        int side = dp(count ? 5 : 11);
+        mark.setPadding(side, dp(2), side, dp(2));
     }
 
     TextView icon(int glyph, String description, Runnable click) {
@@ -277,9 +289,7 @@ final class LedgerStyle {
         if (bottomSheet) background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
         else background.setCornerRadius(radius);
         background.setStroke(hairline(), context.getColor(R.color.ledger_glass_edge));
-        // Without blur, high-contrast text behind the sheet must not show through the fields.
-        final int fallbackAlpha = 252;
-        background.setAlpha(fallbackAlpha);
+        background.setAlpha(night ? 219 : 222);
         window.setBackgroundDrawable(background);
         // Size the window itself so the blur and the visible rounded panel share the same edge.
         if (!bottomSheet) {
@@ -287,28 +297,8 @@ final class LedgerStyle {
             window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         window.setDimAmount(.20f);
-        if (Build.VERSION.SDK_INT < 31) return;
-
-        WindowManager manager = window.getWindowManager();
-        window.setBackgroundBlurRadius(dp(night ? 28 : 24));
-        if (bottomSheet) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            WindowManager.LayoutParams params = window.getAttributes();
-            params.setBlurBehindRadius(dp(10));
-            window.setAttributes(params);
-        }
-        Consumer<Boolean> update = enabled -> background.setAlpha(enabled ? (night ? 180 : 190) : fallbackAlpha);
-        View decor = window.getDecorView();
-        // Form sheets are styled before show(), system alerts after show().
-        decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View view) {
-                manager.addCrossWindowBlurEnabledListener(update);
-            }
-            @Override public void onViewDetachedFromWindow(View view) {
-                manager.removeCrossWindowBlurEnabledListener(update);
-            }
-        });
-        if (decor.isAttachedToWindow()) manager.addCrossWindowBlurEnabledListener(update);
+        if (Build.VERSION.SDK_INT >= 31) window.setBackgroundBlurRadius(dp(night ? 28 : 24));
+        LedgerBlur.window(context, window, dp(12));
     }
 
     RippleDrawable ripple(Drawable background, int radius) {
@@ -547,7 +537,8 @@ final class LedgerStyle {
         int disabled = -android.R.attr.state_enabled;
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{disabled}, rounded(solid ? selected : fill, border, PILL_RADIUS));
-        states.addState(new int[0], rounded(fill, border, PILL_RADIUS));
+        states.addState(new int[0], action == Action.OUTLINE
+                ? new LedgerGlass(context, dp(PILL_RADIUS), true) : rounded(fill, border, PILL_RADIUS));
         view.setBackgroundTintList(null);
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(solid && !night ? 0x2bffffff : pressed), states,
                 rounded(Color.WHITE, 0, PILL_RADIUS)));
@@ -669,6 +660,7 @@ final class LedgerStyle {
             }
 
             @Override public View getDropDownView(int position, View convert, ViewGroup parent) {
+                if (spinner != null && parent instanceof android.widget.ListView) LedgerBlur.popup(parent, spinner);
                 int current = spinner == null ? selected : spinner.getSelectedItemPosition();
                 boolean checked = position == current;
                 return option(getItem(position), checked ? "✓" : "", checked, true, false);
@@ -691,5 +683,6 @@ final class LedgerStyle {
             choose.accept(position);
         });
         popup.show();
+        LedgerBlur.popup(popup.getListView(), anchor);
     }
 }

@@ -129,6 +129,7 @@ final class NoteInput {
                 menu.dismiss();
             });
             menu.show();
+            LedgerBlur.suggestions(menu.getListView(), field);
         };
         field.setOnFocusChangeListener((view, focused) -> {
             if (focused) field.post(show);

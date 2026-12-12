@@ -38,6 +38,7 @@ final class SyncDetailsDialog {
         ScrollView scroll = new ScrollView(activity);
         body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
+        body.setClipToPadding(false);
         int inset = style.dp(LedgerStyle.PAGE_INSET);
         body.setPadding(inset, style.dp(LedgerStyle.CONTROL_GAP), inset, inset);
         scroll.addView(body);
@@ -47,7 +48,7 @@ final class SyncDetailsDialog {
         dialog = shown;
         shown.setOnDismissListener(ignored -> { if (dialog == shown) clear(); });
         dialog.show();
-        style.alertActions(dialog, LedgerStyle.Action.QUIET);
+        style.alertActions(dialog, LedgerStyle.Action.OUTLINE);
         Button copy = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
         if (copy != null) {
             style.styleAction(copy, LedgerStyle.Action.QUIET);
@@ -108,12 +109,16 @@ final class SyncDetailsDialog {
         for (int i = 0; i < peers.size(); i++) {
             LinearLayout member = new LinearLayout(activity);
             member.setOrientation(LinearLayout.VERTICAL);
-            member.setBackground(style.glass(16));
+            style.panel(member, LedgerStyle.CONTROL_RADIUS);
             int inset = style.dp(LedgerStyle.CARD_INSET);
             member.setPadding(inset, inset, inset, inset);
-            member.addView(style.sectionHeading(rows.get(2 * i + 1)));
+            TextView name = style.sectionHeading(rows.get(2 * i + 1));
+            name.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_ledger_seats, 0, 0, 0);
+            name.setCompoundDrawablePadding(style.dp(LedgerStyle.CONTROL_GAP));
+            member.addView(name);
             TextView detail = style.text(rows.get(2 * i + 2), LedgerStyle.CAPTION, style.muted);
-            detail.setPadding(0, style.dp(LedgerStyle.ITEM_GAP), 0, 0);
+            detail.setLineSpacing(style.dp(LedgerStyle.ITEM_GAP), 1f);
+            detail.setPadding(0, style.dp(LedgerStyle.CONTROL_GAP), 0, 0);
             member.addView(detail);
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
             size.topMargin = style.dp(LedgerStyle.CONTROL_GAP);

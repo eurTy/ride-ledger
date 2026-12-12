@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tourtab_canvas">#0E1318</color>
+    <color name="tourtab_first">#F6FAFC</color>
+    <color name="tourtab_second">#94A3B5</color>
+</resources>

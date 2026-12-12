@@ -24,7 +24,6 @@ import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 
 import java.io.File;
 import java.io.IOException;
@@ -232,16 +231,12 @@ final class ReceiptUi {
     }
 
     private void menu(ReceiptButton button, String tripId, String eventId, String draft) {
-        PopupMenu menu = new PopupMenu(activity, button);
-        menu.getMenu().add(0, 1, 0, "重新拍照");
-        menu.getMenu().add(0, 2, 1, "从相册选择");
-        menu.getMenu().add(0, 3, 2, "移除小票");
-        menu.setOnMenuItemClickListener(item -> {
-            if (picking() || !button.isAttachedToWindow()) return false;
-            switch (item.getItemId()) {
-                case 1: select(tripId, eventId, button, true); break;
-                case 2: select(tripId, eventId, button, false); break;
-                case 3:
+        style.showChoices(button, java.util.Arrays.asList("重新拍照", "从相册选择", "移除小票"), -1, index -> {
+            if (picking() || !button.isAttachedToWindow()) return;
+            switch (index) {
+                case 0: select(tripId, eventId, button, true); break;
+                case 1: select(tripId, eventId, button, false); break;
+                case 2:
                     if (eventId == null) {
                         clearDraft(tripId, draft);
                         paint(button, false);
@@ -251,11 +246,8 @@ final class ReceiptUi {
                         changeReceipt(tripId, eventId, null);
                     }
                     break;
-                default: return false;
             }
-            return true;
         });
-        menu.show();
     }
 
     private void select(String tripId, String eventId, ReceiptButton button, boolean camera) {
@@ -467,7 +459,7 @@ final class ReceiptUi {
         Dialog dialog = new Dialog(activity, R.style.LedgerTheme);
         LinearLayout frame = new LinearLayout(activity);
         frame.setOrientation(LinearLayout.VERTICAL);
-        frame.setBackgroundColor(style.photoBackdrop);
+        frame.setBackgroundColor((style.photoBackdrop & 0xffffff) | 0xec000000);
         LinearLayout bar = style.topBar("小票", dialog::dismiss);
         bar.setBackgroundColor(style.surface);
         frame.addView(bar, new LinearLayout.LayoutParams(-1, -2));
@@ -495,6 +487,7 @@ final class ReceiptUi {
         }
         Window window = dialog.getWindow();
         FormInput.fitActivityWindow(window, frame);
+        LedgerBlur.fullScreen(activity, window);
         dialog.setContentView(frame);
         preview = dialog;
         dialog.setOnDismissListener(ignored -> { if (preview == dialog) preview = null; });

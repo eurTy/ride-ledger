@@ -297,6 +297,15 @@ final class PeerUiChecks {
                             text(root, "导入账本备份") != null && text(trips, "导入账本备份") == null &&
                             text(root, "旅行") != null && text(trips, "旅行") == null,
                             "trip cards must scroll independently of tools and navigation");
+                    View backup = text(root, "备份与管理");
+                    View peers = text(root, "同行与同步");
+                    require(backup != null && peers != null && backup.getParent() != peers.getParent()
+                            && backup.getParent().getParent() instanceof TripToolbar,
+                            "the two tool groups need distinct labeled cards");
+                    TripToolbar tools = (TripToolbar) backup.getParent().getParent();
+                    require(tools.getOrientation() == android.widget.LinearLayout.VERTICAL
+                            && tools.getChildAt(0) == backup.getParent() && tools.getChildAt(1) == peers.getParent(),
+                            "trip tools should always stack storage above sharing");
                     clickDraftPages(activity, secondTrip);
                     requireDraft(activity, "", "");
 
@@ -383,6 +392,8 @@ final class PeerUiChecks {
                     View popup = windowWithText("多人付款");
                     require(popup != null && text(popup, "甲（我）") != null && text(popup, "乙") != null,
                             "payer menu did not offer both members and multiple payment");
+                    require(activity.findViewById(android.R.id.content).getTag(R.id.ledger_blur_layer) != null,
+                            "missing backdrop behind a payer menu");
                     choosePopupRow("乙");
                     View root = activity.getWindow().getDecorView();
                     View equal = description(root, "分摊方式，全员平摊");
@@ -1561,7 +1572,11 @@ final class PeerUiChecks {
                 require(text(root, "小队人数") == null && text(root, "保存中转地址") == null,
                         "the invite page retained the count picker or relay action");
             });
-        } finally { instrumentation.runOnMainSync(page::finish); instrumentation.waitForIdleSync(); }
+        } finally {
+            instrumentation.runOnMainSync(page::finish);
+            require(setupTransport(page).nearby == null, "setup listener must be released before the exit transition");
+            instrumentation.waitForIdleSync();
+        }
         long end = SystemClock.elapsedRealtime() + 2500;
         while (!page.isDestroyed() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(50);
         require(setupTransport(page).nearby == null, "organizer kept listening after leaving setup");

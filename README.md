@@ -1,22 +1,22 @@
-# Ride Ledger · 安卓小队旅行账本
+# TourTab · 旅行账本
 
-![Ride Ledger 封面，骑行路线穿过山地和旅行账本](preview/ride-ledger-cover.png)
+<img src="preview/ride-ledger-icon.svg" width="88" alt="TourTab 双 T 图标">
 
 为旅行设计的安卓离线账本。每趟旅行独立记录支出、分摊、还款和换汇。队友在附近时自动补传账目，行程结束后可查看分类统计、导出日志并核对结算。
 
-[下载 Android 0.2.18](https://github.com/eurTy/ride-ledger/releases/download/v0.2.18/0.2.18.apk) · [版本记录](CHANGELOG.md) · [双主题截图](docs/android-0.2.18/README.md) · [版本验证](docs/android-0.2.18-validation.md) · [连接与真机测试](docs/android-peer-sync.md)
+[下载 Android 0.2.19](https://github.com/eurTy/ride-ledger/releases/download/v0.2.19/0.2.19.apk) · [版本记录](CHANGELOG.md) · [双主题截图](docs/android-0.2.19/README.md) · [版本验证](docs/android-0.2.19/README.md#版本验证) · [连接与真机测试](docs/android-peer-sync.md)
 
-## 0.2.18 · 双主题与快速记账
+## 0.2.19 · TourTab 开屏与双主题界面
 
-外观默认跟随系统。点「旅行」右上角的圆形图标可选择浅色或深色。点选旅行卡片即可切换账本。旅行较多时单独滚动卡片列表，底部工具仍可直接使用。
+打开应用时，双 T 标志与「TourTab · 随行旅账」随主题显示。桌面名称仍为「旅行账本」。已安装上一版的用户可直接覆盖安装，无需卸载。
 
-本次沿用 0.2.18。已安装早期同版本的用户可[重新下载安装包](https://github.com/eurTy/ride-ledger/releases/download/v0.2.18/0.2.18.apk)覆盖安装，无需卸载。
+外观默认跟随系统。点「旅行」右上角的圆形图标可选择浅色或深色。点卡片切换账本，点「查看报告」查看统计。多趟旅行可以单独滚动，下面依次是「备份与管理」和「同行与同步」。打开换汇等面板时，背景随层级虚化，返回后恢复清晰。
 
 <p align="center">
-  <img src="docs/android-0.2.18/01-记账-浅色.png" width="23%" alt="浅色记账页">
-  <img src="docs/android-0.2.18/02-复盘-深色.png" width="23%" alt="深色复盘页">
-  <img src="docs/android-0.2.18/04-我的旅行-浅色.png" width="23%" alt="浅色旅行列表">
-  <img src="docs/android-0.2.18/07-汇率结算-深色.png" width="23%" alt="深色汇率结算面板">
+  <img src="docs/android-0.2.19/entry-light.png" width="23%" alt="浅色记账页">
+  <img src="docs/android-0.2.19/review-dark.png" width="23%" alt="深色复盘页">
+  <img src="docs/android-0.2.19/trips-light.png" width="23%" alt="浅色旅行列表">
+  <img src="docs/android-0.2.19/exchange-dark.png" width="23%" alt="深色换汇面板">
 </p>
 
 ## 旅行与小队
@@ -55,7 +55,7 @@
 
 ## 安装与开发
 
-小队组队与同步需要 Android 10 及以上。下载 `0.2.18.apk` 可直接安装。APK 沿用调试签名，覆盖安装需要与已有应用的签名一致。如遇签名冲突，请保留原应用，先备份账本和小票。同步多人多币种实付记录时，请将参与设备都升级到 0.2.17 或以上。
+小队组队与同步需要 Android 10 及以上。下载 `0.2.19.apk` 可直接安装。APK 沿用调试签名，覆盖安装需要与已有应用的签名一致。如遇签名冲突，请保留原应用，先备份账本和小票。同步多人多币种实付记录时，请将参与设备都升级到 0.2.17 或以上。
 
 安卓端使用 Java 和 SQLite。新增、编辑、删除和同步接收共用账本写入逻辑，连接调度和账目转发独立运行。在 Android Studio 打开项目，或运行 `./build-debug.ps1` 构建调试包。参阅[界面设计规范](DESIGN.md)和[安卓回归测试](tests/README.md)。
 

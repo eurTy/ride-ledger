@@ -54,6 +54,7 @@ final class QuickEntryPanel extends LinearLayout {
     private String payerId;
     private PaymentSplitSheet paymentSheet;
     private int viewportWidth;
+    private int tallGap;
     private float expansion;
     private float preferredAmountSize;
     private final TextPaint measurePaint = new TextPaint();
@@ -68,6 +69,7 @@ final class QuickEntryPanel extends LinearLayout {
         this.trip = trip;
         Bundle state = drafts.form(trip.id);
         setOrientation(LinearLayout.VERTICAL);
+        setClipChildren(false);
         entryCard = new LinearLayout(activity);
         entryCard.setOrientation(LinearLayout.VERTICAL);
         int inset = dp(LedgerStyle.PAGE_INSET);
@@ -89,12 +91,14 @@ final class QuickEntryPanel extends LinearLayout {
         amount.setHintTextColor(style.muted);
         amount.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         amount.setTypeface(LedgerStyle.MEDIUM);
+        amount.setFontFeatureSettings("tnum");
         amount.setIncludeFontPadding(false);
-        amount.setPaddingRelative(0, dp(1), 0, dp(4));
         amount.setBackground(null);
+        amount.setPaddingRelative(0, dp(1), 0, dp(4));
         currencyBox = forms.addAmountColumns(amountRow, amountBox);
         defaultCurrency = currencyHistory.quickDefault(trip.id);
         currencyInput = forms.quickCurrencyField(currencyBox, trip.id, defaultCurrency);
+        currencyInput.row.setBackground(style.glass(LedgerStyle.PILL_RADIUS));
         currency = currencyInput.field;
         currencyInput.caption.setVisibility(GONE);
         currency.setContentDescription("货币");
@@ -179,8 +183,8 @@ final class QuickEntryPanel extends LinearLayout {
         payerBadge = style.text("", LedgerStyle.LABEL, style.title);
         payerBadge.setTypeface(LedgerStyle.MEDIUM);
         payerBadge.setIncludeFontPadding(false);
-        payerBadge.setPadding(dp(13), dp(7), dp(11), dp(7));
-        payerBadge.setBackground(style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS));
+        payerBadge.setBackground(style.glass(LedgerStyle.PILL_RADIUS));
+        payerBadge.setPaddingRelative(dp(13), dp(7), dp(11), dp(7));
         LedgerStyle.pressFeedback(payerRow);
         payerBadge.setMaxLines(1);
         payerBadge.setEllipsize(TextUtils.TruncateAt.END);
@@ -249,9 +253,10 @@ final class QuickEntryPanel extends LinearLayout {
         categoryChips.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < ExpenseCategory.SHORTCUTS.size(); i++) {
             ExpenseCategory choice = ExpenseCategory.SHORTCUTS.get(i);
-            TextView chip = style.text(choice.label, LedgerStyle.CAPTION, style.muted);
+            TextView chip = style.text(choice.label, LedgerStyle.CAPTION, style.ink);
             chip.setTypeface(LedgerStyle.MEDIUM);
             chip.setGravity(Gravity.CENTER);
+            chip.setIncludeFontPadding(false);
             chip.setMinHeight(dp(44));
             int iconId = switch (choice) {
                 case TRANSPORT -> R.drawable.ic_category_train;
@@ -262,7 +267,16 @@ final class QuickEntryPanel extends LinearLayout {
             if (iconId != 0) {
                 chip.setCompoundDrawablesRelativeWithIntrinsicBounds(iconId, 0, 0, 0);
                 chip.setCompoundDrawablePadding(dp(5));
+                chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(style.ink));
             }
+            GradientDrawable selected = style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS);
+            selected.setStroke(dp(1), style.ink);
+            android.graphics.drawable.StateListDrawable faces = new android.graphics.drawable.StateListDrawable();
+            faces.addState(new int[]{android.R.attr.state_selected}, selected);
+            faces.addState(new int[0], style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS));
+            chip.setBackground(new android.graphics.drawable.InsetDrawable(
+                    style.ripple(faces, LedgerStyle.PILL_RADIUS), 0, dp(4), 0, dp(4)));
+            chip.setPadding(dp(11), dp(4), dp(11), dp(4));
             chip.setFocusable(true);
             LedgerStyle.pressFeedback(chip);
             chip.setTag(choice);
@@ -388,9 +402,12 @@ final class QuickEntryPanel extends LinearLayout {
     void fitViewport(int width, int height, boolean keyboardVisible) {
         float available = (height - dp(COMPACT_HEIGHT)) / (float) dp(ROOMY_HEIGHT - COMPACT_HEIGHT);
         float growth = keyboardVisible ? 0 : Math.max(0, Math.min(1, available));
-        if (viewportWidth == width && expansion == growth) return;
+        // Distribute surplus height over eight insets, keeping input sizes and the keyboard fixed.
+        int extra = keyboardVisible ? 0 : Math.max(0, Math.min(12, (height - dp(ROOMY_HEIGHT)) / dp(8)));
+        if (viewportWidth == width && expansion == growth && tallGap == extra) return;
         viewportWidth = width;
         expansion = growth;
+        tallGap = extra;
         applyPresentation();
     }
 
@@ -400,22 +417,22 @@ final class QuickEntryPanel extends LinearLayout {
 
     private void applyPresentation() {
         int hPad = dp(viewportWidth > 0 && viewportWidth < dp(326) ? 12 : LedgerStyle.PAGE_INSET);
-        int entryVPad = dp(between(9, 26));
+        int entryVPad = dp(between(9, 26) + tallGap);
         entryCard.setPadding(hPad, entryVPad, hPad, entryVPad);
-        cashCard.setPadding(hPad, dp(between(8, 20)), hPad, dp(between(6, 20)));
-        space(entryCard, 0, between(8, 20));
+        cashCard.setPadding(hPad, dp(between(8, 20) + tallGap), hPad, dp(between(6, 20) + tallGap));
+        space(entryCard, 0, between(8, 20) + tallGap);
         space(amountArea, 0, between(4, 18));
         space(payerRow, 0, between(2, 16));
         space(paymentControl, 0, between(8, 25));
         space((View) attachment.getParent(), 0, between(2, 12));
-        space(categoryScroll, 0, between(6, 22));
+        space(categoryScroll, 0, between(6, 22) + tallGap);
         space(save, 0, 0);
         space(cashCaption, 0, between(2, 14));
         space(amount, 0, 0);
         space(currencyInput.row, 0, 0);
         paymentCaption.setTextSize(between(14, LedgerStyle.ENTRY_LABEL));
         cashCaption.setTextSize(between(15, 18));
-        int amountPad = dp(between(2, 16));
+        int amountPad = dp(between(2, 16) + tallGap);
         amountArea.setPaddingRelative(0, amountPad, 0, amountPad);
         amount.setTextSize(between(40, LedgerStyle.ENTRY_AMOUNT));
         preferredAmountSize = amount.getTextSize();
@@ -439,6 +456,7 @@ final class QuickEntryPanel extends LinearLayout {
         if (viewportWidth > 0) {
             int contentWidth = viewportWidth - entryCard.getPaddingLeft() - entryCard.getPaddingRight();
             fitAmountColumns(contentWidth);
+            fitCategoryChips(contentWidth);
             fitCashActions(contentWidth);
         }
     }
@@ -523,8 +541,8 @@ final class QuickEntryPanel extends LinearLayout {
             super(QuickEntryPanel.this.getContext());
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
+            setBackground(style.ripple(style.glass(LedgerStyle.CONTROL_RADIUS), LedgerStyle.CONTROL_RADIUS));
             setPadding(dp(3), dp(6), dp(3), dp(6));
-            setBackground(style.ripple(style.rounded(style.nested, style.stroke, 15), 15));
             LedgerStyle.pressFeedback(this);
             setContentDescription(title);
             setFocusable(true);
@@ -532,12 +550,12 @@ final class QuickEntryPanel extends LinearLayout {
 
             icon = new ImageView(getContext());
             icon.setImageResource(glyph);
-            icon.setColorFilter(style.primary);
+            icon.setColorFilter(getContext().getColor(R.color.ledger_tool_icon));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(icon, new LayoutParams(dp(24), dp(24)));
 
-            label = style.text(title, LedgerStyle.BODY, style.primary);
+            label = style.text(title, LedgerStyle.BODY, style.title);
             label.setTypeface(LedgerStyle.MEDIUM);
             label.setGravity(Gravity.CENTER);
             label.setIncludeFontPadding(false);
@@ -553,14 +571,16 @@ final class QuickEntryPanel extends LinearLayout {
         }
 
         int minimumColumnWidth() {
-            return LedgerStyle.textWidth(label) + getPaddingLeft() + getPaddingRight() + dp(2);
+            return LedgerStyle.textWidth(label) + 2 * dp(3) + dp(2);
         }
 
         void layoutLabel(boolean stack) {
             setOrientation(stack ? HORIZONTAL : VERTICAL);
             setGravity(stack ? Gravity.CENTER_VERTICAL | Gravity.START : Gravity.CENTER);
+            int side = dp(stack ? 14 : 3);
+            setPadding(side, dp(6), side, dp(6));
             label.setGravity(stack ? Gravity.START : Gravity.CENTER);
-            label.setLayoutParams(new LayoutParams(-1, -2));
+            label.setLayoutParams(stack ? new LayoutParams(0, -2, 1) : new LayoutParams(-1, -2));
             if (stack) label.setPaddingRelative(dp(LedgerStyle.CONTROL_GAP), 0, 0, 0);
         }
 
@@ -571,15 +591,23 @@ final class QuickEntryPanel extends LinearLayout {
         ExpenseCategory current = note.category();
         for (int i = 0; i < categoryChips.getChildCount(); i++) {
             TextView chip = (TextView) categoryChips.getChildAt(i);
-            boolean selected = chip.getTag() == current;
-            chip.setSelected(selected);
-            chip.setTextColor(style.ink);
-            chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(chip.getCurrentTextColor()));
-            GradientDrawable pill = style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS);
-            if (selected) pill.setStroke(dp(1), style.ink);
-            chip.setBackground(new android.graphics.drawable.InsetDrawable(
-                    style.ripple(pill, LedgerStyle.PILL_RADIUS), 0, dp(4), 0, dp(4)));
-            chip.setPadding(dp(11), dp(4), dp(11), dp(4));
+            chip.setSelected(chip.getTag() == current);
+        }
+    }
+
+    private void fitCategoryChips(int width) {
+        int count = categoryChips.getChildCount();
+        if (count == 0) return;
+        for (int i = 0; i < count; i++) {
+            TextView chip = (TextView) categoryChips.getChildAt(i);
+            LayoutParams params = (LayoutParams) chip.getLayoutParams();
+            width -= LedgerStyle.textWidth(chip) - chip.getPaddingLeft() - chip.getPaddingRight()
+                    + params.getMarginEnd();
+        }
+        // Leave oversized text horizontally scrollable instead of squeezing icons or labels.
+        int side = Math.max(dp(8), Math.min(dp(14), width / (2 * count)));
+        for (int i = 0; i < count; i++) {
+            categoryChips.getChildAt(i).setPadding(side, dp(4), side, dp(4));
         }
     }
 
@@ -652,8 +680,8 @@ final class QuickEntryPanel extends LinearLayout {
         seg.setTypeface(LedgerStyle.MEDIUM);
         seg.setGravity(Gravity.CENTER);
         seg.setIncludeFontPadding(false);
+        seg.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
         seg.setPadding(dp(3), dp(5), dp(3), dp(5));
-        seg.setBackground(style.ripple(null, 20));
         seg.setFocusable(true);
         seg.setContentDescription("分摊方式，" + label);
         LedgerStyle.pressFeedback(seg);

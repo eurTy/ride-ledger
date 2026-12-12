@@ -1020,6 +1020,7 @@ final class LedgerForms {
         historyPopup = popup;
         popup.setOnDismissListener(() -> { if (historyPopup == popup) historyPopup = null; });
         popup.showAsDropDown(anchor, anchor.getWidth() - width, gap);
+        LedgerBlur.popup(scroll, anchor);
     }
     private TextView text(LinearLayout body, String value, int sp, int color) {
         TextView view = style.text(value, sp, color);

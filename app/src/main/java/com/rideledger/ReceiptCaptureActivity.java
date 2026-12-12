@@ -47,7 +47,7 @@ public final class ReceiptCaptureActivity extends LedgerActivity implements Surf
         LedgerStyle style = new LedgerStyle(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(style.pageBackdrop());
+        root.setBackground(secondaryBackdrop(style));
         root.addView(style.topBar("拍摄小票", this::finish));
 
         viewport = new FrameLayout(this);

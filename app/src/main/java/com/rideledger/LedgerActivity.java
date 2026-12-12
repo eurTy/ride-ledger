@@ -4,9 +4,11 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
 import android.view.View;
 
+import java.lang.ref.WeakReference;
 import java.util.Arrays;
 
 /** Apply the local appearance before Android inflates the window and its native dialogs. */
@@ -14,6 +16,22 @@ abstract class LedgerActivity extends Activity {
     private static final String PREF = "appearance", MODE = "night_mode";
     private static final int[] MODES = {0, Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES};
     private final FormInput.TapAway tapAway = new FormInput.TapAway();
+    private static WeakReference<LedgerActivity> lastPage = new WeakReference<>(null);
+
+    @Override protected void onResume() {
+        super.onResume();
+        lastPage = new WeakReference<>(this);
+    }
+
+    /** A separate activity stays opaque to Android, including when it owns the camera. */
+    final Drawable secondaryBackdrop(LedgerStyle style) {
+        LedgerActivity behind = lastPage.get();
+        Drawable veil = style.pageBackdrop();
+        if (behind == null || behind == this || behind.isDestroyed() || behind.isFinishing()
+                || behind.getTaskId() != getTaskId()) return veil;
+        View content = behind.findViewById(android.R.id.content);
+        return content != null && content.isAttachedToWindow() ? LedgerBlur.page(content, veil) : veil;
+    }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         boolean handled = super.dispatchTouchEvent(event);

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="TourTabLaunchTheme" parent="LedgerTheme">
+        <item name="android:windowBackground">@color/tourtab_canvas</item>
+        <item name="android:windowSplashScreenBackground">@color/tourtab_canvas</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/tourtab_mark</item>
+    </style>
+</resources>

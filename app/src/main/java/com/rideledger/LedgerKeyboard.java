@@ -2,8 +2,11 @@ package com.rideledger;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
-import android.graphics.Typeface;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.PathShape;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -23,6 +26,7 @@ final class LedgerKeyboard extends LinearLayout {
     private static final int KEY_HEIGHT = 48;
     private static final int ROW_GAP = 6;
     private static final int MAX_AMOUNT_LENGTH = 18;
+    private enum KeyFace { INPUT, UTILITY, OPERATOR, ACTION }
 
     private final LedgerStyle style;
     private final View focusSink;
@@ -81,16 +85,14 @@ final class LedgerKeyboard extends LinearLayout {
         exprPreview.setFontFeatureSettings("tnum");
         exprPreview.setSingleLine(true);
         exprPreview.setEllipsize(TextUtils.TruncateAt.START);
-        exprPreview.setPadding(style.dp(6), 0, style.dp(6), 0);
+        exprPreview.setPaddingRelative(style.dp(10), 0, style.dp(6), 0);
         exprBar.addView(exprPreview, new LayoutParams(0, -2, 1f));
 
         int opW = style.dp(44), opH = style.dp(44);
         String[] ops = {"+", "-", "="};
         for (int i = 0; i < ops.length; i++) {
             String op = ops[i];
-            TextView key = keyView(op, 17, style.primary, style.soft, style.stroke, 9);
-            key.setPadding(0, 0, 0, 0);
-            key.setIncludeFontPadding(false);
+            TextView key = keyView(op, 21, KeyFace.OPERATOR);
             if ("+".equals(op)) {
                 key.setContentDescription("加");
                 key.setOnClickListener(v -> applyOperator('+'));
@@ -128,9 +130,7 @@ final class LedgerKeyboard extends LinearLayout {
                 if ("ACTION".equals(label)) {
                     key = numericAction;
                 } else if ("⌫".equals(label) || "⌄".equals(label) || "00".equals(label) || "000".equals(label)) {
-                    boolean symbol = "⌫".equals(label) || "⌄".equals(label);
-                    TextView button = keyView(label, symbol ? 18 : 17, symbol ? style.primary : style.title,
-                            style.soft, style.stroke, 10);
+                    TextView button = keyView(label, 17, KeyFace.UTILITY);
                     if ("00".equals(label) || "000".equals(label)) button.setFontFeatureSettings("tnum");
                     if ("⌫".equals(label)) {
                         button.setContentDescription("退格，长按清空");
@@ -148,7 +148,7 @@ final class LedgerKeyboard extends LinearLayout {
                     }
                     key = button;
                 } else {
-                    TextView digit = keyView(label, 20, style.title, style.surface, style.stroke, 10);
+                    TextView digit = keyView(label, 21, KeyFace.INPUT);
                     digit.setFontFeatureSettings("tnum");
                     digit.setOnClickListener(v -> insertNumeric(label));
                     key = digit;
@@ -184,10 +184,7 @@ final class LedgerKeyboard extends LinearLayout {
             for (int i = 0; i < line.length(); i++) {
                 String ch = String.valueOf(line.charAt(i));
                 boolean back = "⌫".equals(ch);
-                TextView key = keyView(ch, back ? 18 : 17, back ? style.primary : style.title,
-                        back ? style.soft : style.surface, style.stroke, 9);
-                key.setPadding(0, 0, 0, 0);
-                key.setIncludeFontPadding(false);
+                TextView key = keyView(ch, 17, back ? KeyFace.UTILITY : KeyFace.INPUT);
                 if (back) {
                     key.setContentDescription("退格，长按清空");
                     key.setOnClickListener(v -> backspace());
@@ -209,7 +206,7 @@ final class LedgerKeyboard extends LinearLayout {
         LayoutParams bottomParams = new LayoutParams(-1, keyHeight);
         bottomParams.topMargin = rowGap;
 
-        TextView collapse = keyView("⌄", 18, style.primary, style.soft, style.stroke, 10);
+        TextView collapse = keyView("⌄", 18, KeyFace.UTILITY);
         collapse.setContentDescription("收起键盘");
         collapse.setOnClickListener(v -> {
             LedgerStyle.hapticTick(v);
@@ -217,7 +214,7 @@ final class LedgerKeyboard extends LinearLayout {
         });
         bottomRow.addView(collapse, new LayoutParams(0, -1, 1f));
 
-        TextView clear = keyView("清空", 15, style.title, style.soft, style.stroke, 10);
+        TextView clear = keyView("清空", 15, KeyFace.UTILITY);
         clear.setContentDescription("清空货币代码");
         clear.setOnClickListener(v -> clearField());
         LayoutParams clearParams = new LayoutParams(0, -1, 1.2f);
@@ -235,24 +232,61 @@ final class LedgerKeyboard extends LinearLayout {
     }
 
     private TextView buildActionKey() {
-        TextView action = keyView("完成", 15, style.onPrimary, style.primary, 0, 10);
+        TextView action = keyView("完成", 15, KeyFace.ACTION);
         action.setOnClickListener(v -> performAction());
         return action;
     }
 
-    private TextView keyView(String label, int sp, int textColor, int fill, int stroke, int radius) {
-        TextView view = style.text(label, sp, textColor);
-        view.setTypeface(LedgerStyle.MEDIUM != null ? LedgerStyle.MEDIUM : Typeface.DEFAULT_BOLD);
+    private TextView keyView(String label, int sp, KeyFace face) {
+        boolean icon = "⌫".equals(label) || "⌄".equals(label);
+        int color = face == KeyFace.ACTION ? style.onPrimary : style.title;
+        TextView view = style.text(icon ? "" : label, sp, color);
+        view.setTypeface(LedgerStyle.MEDIUM);
         view.setGravity(Gravity.CENTER);
         view.setSingleLine(true);
-        if (getResources().getConfiguration().fontScale > 1.2f) {
+        view.setIncludeFontPadding(false);
+        if (!icon && getResources().getConfiguration().fontScale > 1.2f) {
             view.setAutoSizeTextTypeUniformWithConfiguration(10, sp, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         }
         LedgerStyle.pressFeedback(view);
         view.setFocusable(false);
         view.setFocusableInTouchMode(false);
-        view.setBackground(style.ripple(style.rounded(fill, stroke, radius), radius));
+        int radius = face == KeyFace.OPERATOR || face == KeyFace.ACTION
+                ? LedgerStyle.PILL_RADIUS : LedgerStyle.CONTROL_RADIUS;
+        int fill = face == KeyFace.ACTION ? style.primary : face == KeyFace.INPUT ? style.selected : style.soft;
+        view.setBackground(style.ripple(style.rounded(fill, face == KeyFace.INPUT ? style.stroke : 0, radius), radius));
+        view.setPadding(0, 0, 0, 0);
+        if (icon) {
+            view.setForeground("⌫".equals(label) ? backspaceIcon() : getContext().getDrawable(R.drawable.ic_ledger_down));
+            view.setForegroundGravity(Gravity.CENTER);
+        }
         return view;
+    }
+
+    private ShapeDrawable backspaceIcon() {
+        Path path = new Path();
+        path.moveTo(2, 12);
+        path.lineTo(8, 5);
+        path.lineTo(20, 5);
+        path.quadTo(22, 5, 22, 7);
+        path.lineTo(22, 17);
+        path.quadTo(22, 19, 20, 19);
+        path.lineTo(8, 19);
+        path.close();
+        path.moveTo(11, 9);
+        path.lineTo(17, 15);
+        path.moveTo(17, 9);
+        path.lineTo(11, 15);
+        ShapeDrawable icon = new ShapeDrawable(new PathShape(path, 24, 24));
+        icon.setIntrinsicWidth(style.dp(24));
+        icon.setIntrinsicHeight(style.dp(24));
+        Paint pen = icon.getPaint();
+        pen.setColor(style.primary);
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setStrokeWidth(1.5f);
+        pen.setStrokeJoin(Paint.Join.ROUND);
+        pen.setStrokeCap(Paint.Cap.ROUND);
+        return icon;
     }
 
     @Override protected void onAttachedToWindow() {

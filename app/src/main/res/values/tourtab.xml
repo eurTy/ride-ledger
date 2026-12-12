@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tourtab_left" translatable="false">M494,438 H1237 C1264,438 1281,467 1268,489 L1147,689 Q1136,708 1114,708 H919 L778,1345 Q772,1371 743,1371 H548 C526,1371 510,1351 515,1328 L652,708 H370 C344,708 328,681 342,657 L464,455 Q475,438 494,438 Z</string>
+    <string name="tourtab_right" translatable="false">M980,780 H1676 C1703,780 1719,810 1706,832 L1596,1007 Q1587,1024 1567,1024 H1389 L1256,1618 Q1250,1643 1224,1643 H1039 C1016,1643 1000,1623 1005,1601 L1134,1024 H926 Z</string>
+    <string name="tourtab_brand" translatable="false">TourTab</string>
+    <string name="tourtab_subtitle" translatable="false">随行旅账</string>
+    <color name="tourtab_canvas">#F2F6FA</color>
+    <color name="tourtab_first">#111827</color>
+    <color name="tourtab_second">#687789</color>
+    <style name="TourTabLaunchTheme" parent="LedgerTheme">
+        <item name="android:windowBackground">@drawable/tourtab_starting_window</item>
+    </style>
+</resources>

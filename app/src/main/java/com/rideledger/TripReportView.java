@@ -64,14 +64,16 @@ final class TripReportView {
         dialog.setTitle(TITLE);
         LinearLayout root = column();
         root.setBackground(style.pageBackdrop());
+        root.getBackground().setAlpha(205);
         if (Build.VERSION.SDK_INT >= 28) root.setAccessibilityPaneTitle(TITLE);
         LinearLayout toolbar = style.topBar(TITLE, dialog::dismiss);
-        modeToggle = style.button("", LedgerStyle.Action.TINT, null);
+        int inset = style.contentInset(style.windowWidth(), LedgerStyle.PAGE_INSET, LedgerStyle.PAGE_MAX_WIDTH);
+        toolbar.setPaddingRelative(inset - style.dp(12), toolbar.getPaddingTop(), inset, toolbar.getPaddingBottom());
+        toolbar.setBaselineAligned(false);
+        modeToggle = style.button("", LedgerStyle.Action.OUTLINE, null);
         modeToggle.setTextSize(LedgerStyle.CAPTION);
-        int compact = style.dp(LedgerStyle.COMPACT_HEIGHT);
-        modeToggle.setMinHeight(compact);
-        modeToggle.setMinimumHeight(compact);
-        modeToggle.setPadding(style.dp(12), style.dp(6), style.dp(12), style.dp(6));
+        style.floatingAction(modeToggle);
+        modeToggle.setMaxWidth((style.windowWidth() - 2 * inset) / 2);
         modeToggle.setVisibility(View.GONE);
         LinearLayout.LayoutParams toggleSize = new LinearLayout.LayoutParams(WRAP, WRAP);
         toggleSize.setMarginStart(style.dp(LedgerStyle.CONTROL_GAP));
@@ -79,9 +81,11 @@ final class TripReportView {
         root.addView(toolbar);
 
         ScrollView scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout body = column();
-        int inset = style.contentInset(style.windowWidth(), LedgerStyle.PAGE_INSET, LedgerStyle.PAGE_MAX_WIDTH);
         body.setPadding(inset, style.dp(LedgerStyle.CONTROL_GAP), inset, style.dp(24));
+        body.setClipToPadding(false);
+        body.setClipChildren(false);
         scroll.addView(body, new ScrollView.LayoutParams(FULL, WRAP));
         root.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
 
@@ -108,6 +112,7 @@ final class TripReportView {
 
         Window window = dialog.getWindow();
         FormInput.fitActivityWindow(window, root);
+        LedgerBlur.fullScreen(activity, window);
         dialog.setContentView(root);
         dialog.show();
         window.setLayout(FULL, FULL);
@@ -123,15 +128,14 @@ final class TripReportView {
         modeToggle.setVisibility(View.VISIBLE);
         modeToggle.setText(showConverted ? "切到换算前" : "切到换算后");
         modeToggle.setContentDescription(showConverted ? "切换到换算前原币种视图" : "切换到换算后" + conversion.target + "视图");
-        modeToggle.setTextColor(style.primary);
-        modeToggle.setBackground(style.ripple(
-                style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS),
-                LedgerStyle.PILL_RADIUS));
     }
 
     private void buildReport(LinearLayout body, TripStatistics statistics, Executor executor, Runnable convert) {
         LinearLayout summary = summaryCard(body);
-        summary.addView(style.heading(statistics.trip.name, 22));
+        TextView name = style.heading(statistics.trip.name, LedgerStyle.PAGE_TITLE);
+        name.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        name.setIncludeFontPadding(false);
+        summary.addView(name, new LinearLayout.LayoutParams(FULL, WRAP));
         boolean solo = statistics.trip.people() == 1;
         if (!statistics.canVerifyTeam) {
             caption(summary, "暂无法确认同步状态", style.warning);
@@ -151,7 +155,7 @@ final class TripReportView {
         caption(summary, scope, statistics.pending ? style.warning : style.muted);
         if (conversion != null) {
             String modeNote = showConverted
-                    ? "已折算为 " + conversion.target + "" + rateSummary()
+                    ? "已折算为 " + conversion.target + rateSummary()
                     : "原币种";
             caption(summary, modeNote, style.primary);
         }
@@ -207,9 +211,10 @@ final class TripReportView {
             for (LedgerReport.AmountColumn column : entry.amountColumns)
                 column.values.forEach((code, value) -> amounts.merge(code, value, BigInteger::add));
         }
-        LinearLayout title = style.fittingRow(style.sectionHeading(totals.title),
-                style.text(count, LedgerStyle.CAPTION, style.muted));
-        title.setPadding(0, style.dp(10), 0, 0);
+        TextView tally = style.text(count, LedgerStyle.CAPTION, style.muted);
+        tally.setTypeface(LedgerStyle.MEDIUM);
+        LinearLayout title = style.fittingRow(style.sectionHeading(totals.title), tally);
+        title.setPadding(0, style.dp(LedgerStyle.SECTION_GAP), 0, 0);
         summary.addView(title, new LinearLayout.LayoutParams(FULL, WRAP));
         List<LedgerReport.AmountColumn> combined = Collections.singletonList(new LedgerReport.AmountColumn("", amounts));
         LedgerReport.AmountColumn column = convertColumns(combined).get(0);
@@ -230,6 +235,7 @@ final class TripReportView {
         LinearLayout card = style.sectionCard(body, section.title, null);
         for (int i = 0; i < rows.size(); i++) {
             LedgerReport.Entry entry = rows.get(i);
+            if (i > 0 && (!entry.amountNote.isEmpty() || entry.amountColumns.size() > 1)) style.divider(card);
             if (entry.amountColumns.isEmpty()) stat(card, entry, LedgerStyle.BODY);
             else amountGroup(card, entry, false);
         }
@@ -281,26 +287,13 @@ final class TripReportView {
     }
 
     static void addAmountHeading(LinearLayout card, LedgerStyle style, String label, String detail, boolean member) {
-        LinearLayout heading = new LinearLayout(card.getContext());
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.setBaselineAligned(false);
-        int inset = member ? style.dp(LedgerStyle.CONTROL_GAP) : 0;
-        int gap = style.dp(LedgerStyle.ITEM_GAP);
-        int vertical = member ? style.dp(2) : gap;
-        heading.setPaddingRelative(inset, member ? vertical : style.dp(LedgerStyle.CONTROL_GAP), inset, vertical);
-        LinearLayout.LayoutParams headingSize = new LinearLayout.LayoutParams(FULL, WRAP);
-        if (member) {
-            heading.setPaddingRelative(inset, style.dp(12), inset, style.dp(6));
-            headingSize.topMargin = gap;
-        }
         TextView title = style.heading(label, member ? MEMBER_TITLE_SIZE : LedgerStyle.LABEL);
-        heading.addView(title, new LinearLayout.LayoutParams(0, WRAP, 1));
-        if (!detail.isEmpty()) {
-            TextView note = style.text(detail, LedgerStyle.CAPTION, style.muted);
-            note.setPadding(style.dp(LedgerStyle.CONTROL_GAP), 0, 0, 0);
-            heading.addView(note, new LinearLayout.LayoutParams(WRAP, WRAP));
-        }
-        card.addView(heading, headingSize);
+        title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        View heading = detail.isEmpty() ? title
+                : style.fittingRow(title, style.text(detail, LedgerStyle.CAPTION, style.muted));
+        int inset = member ? style.dp(LedgerStyle.CONTROL_GAP) : 0;
+        heading.setPaddingRelative(inset, style.dp(member ? 12 : LedgerStyle.CONTROL_GAP), 0, style.dp(LedgerStyle.ITEM_GAP));
+        card.addView(heading, new LinearLayout.LayoutParams(FULL, WRAP));
     }
 
     static void addAmountTable(LinearLayout card, LedgerStyle style, List<LedgerReport.AmountColumn> columns,
@@ -489,20 +482,14 @@ final class TripReportView {
     }
 
     private void stat(LinearLayout card, LedgerReport.Entry entry, int valueSize) {
-        LinearLayout row = new LinearLayout(activity);
-        int gap = style.dp(LedgerStyle.ITEM_GAP);
-        row.setPadding(0, gap, 0, gap);
-        row.setGravity(Gravity.TOP);
-        card.addView(row, new LinearLayout.LayoutParams(FULL, WRAP));
-        if (!entry.label.isEmpty()) {
-            LinearLayout.LayoutParams labelSize = new LinearLayout.LayoutParams(0, WRAP, 2);
-            labelSize.setMarginEnd(style.dp(LedgerStyle.CONTROL_GAP));
-            row.addView(style.text(entry.label, LedgerStyle.LABEL, style.muted), labelSize);
-        }
         TextView value = style.text(entry.value, valueSize, style.title);
         value.setGravity(entry.label.isEmpty() ? Gravity.START : Gravity.END);
         value.setTypeface(LedgerStyle.MEDIUM);
-        row.addView(value, new LinearLayout.LayoutParams(0, WRAP, 3));
+        View row = entry.label.isEmpty() ? value
+                : style.fittingRow(style.text(entry.label, LedgerStyle.LABEL, style.muted), value);
+        int gap = style.dp(LedgerStyle.ITEM_GAP);
+        row.setPadding(0, gap, 0, gap);
+        card.addView(row, new LinearLayout.LayoutParams(FULL, WRAP));
     }
 
     private LinearLayout column() {

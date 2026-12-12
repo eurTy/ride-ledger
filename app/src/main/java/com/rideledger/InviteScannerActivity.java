@@ -48,11 +48,18 @@ public final class InviteScannerActivity extends LedgerActivity implements Surfa
         LedgerStyle style = new LedgerStyle(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(style.pageBackdrop());
+        root.setBackground(secondaryBackdrop(style));
         root.addView(style.topBar("扫码加入", this::finish));
 
+        // Keep the glass outside the live surface so the camera and tap-to-focus stay clear.
+        FrameLayout rim = new FrameLayout(this);
+        style.panel(rim, LedgerStyle.CARD_RADIUS);
+        int edge = style.dp(LedgerStyle.ITEM_GAP);
+        rim.setPadding(edge, edge, edge, edge);
         previewFrame = new FrameLayout(this);
-        previewFrame.setBackgroundColor(Color.BLACK);
+        previewFrame.setBackground(style.rounded(Color.BLACK, 0, LedgerStyle.CARD_RADIUS - LedgerStyle.ITEM_GAP));
+        previewFrame.setClipToOutline(true);
+        rim.addView(previewFrame, new FrameLayout.LayoutParams(-1, -1));
         preview = new SurfaceView(this);
         previewFrame.addView(preview, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         finder = new Finder(this, style);
@@ -61,7 +68,7 @@ public final class InviteScannerActivity extends LedgerActivity implements Surfa
         LinearLayout.LayoutParams area = new LinearLayout.LayoutParams(-1, 0, 1);
         int inset = style.dp(LedgerStyle.PAGE_INSET);
         area.setMargins(inset, style.dp(LedgerStyle.CONTROL_GAP), inset, 0);
-        root.addView(previewFrame, area);
+        root.addView(rim, area);
         preview.getHolder().addCallback(this);
         preview.setOnClickListener(view -> {
             if (camera != null) focusIfManual(camera);
@@ -253,16 +260,18 @@ public final class InviteScannerActivity extends LedgerActivity implements Surfa
         }
 
         private void corner(float x, float y, float horizontal, float vertical) {
+            float radius = Math.abs(horizontal) * .48f;
             corners.moveTo(x, y + vertical);
-            corners.lineTo(x, y);
+            corners.lineTo(x, y + Math.copySign(radius, vertical));
+            corners.quadTo(x, y, x + Math.copySign(radius, horizontal), y);
             corners.lineTo(x + horizontal, y);
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            line.setColor(0x90000000);
-            line.setStrokeWidth(style.dp(5));
+            line.setColor(0x76000000);
+            line.setStrokeWidth(style.dp(4));
             canvas.drawPath(corners, line);
-            line.setColor(style.selected);
+            line.setColor(Color.WHITE);
             line.setStrokeWidth(style.dp(2));
             canvas.drawPath(corners, line);
         }

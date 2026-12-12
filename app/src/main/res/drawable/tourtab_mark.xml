@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="2048" android:viewportHeight="2048">
+    <!-- Keep both strokes inside Android's circular starting-window mask. -->
+    <group android:pivotX="1024" android:pivotY="1024" android:scaleX="0.82" android:scaleY="0.82">
+        <path android:fillColor="@color/tourtab_first" android:pathData="@string/tourtab_left" />
+        <path android:fillColor="@color/tourtab_second" android:pathData="@string/tourtab_right" />
+    </group>
+</vector>

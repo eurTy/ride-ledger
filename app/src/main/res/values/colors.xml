@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ride_ledger_icon_background">#123D31</color>
-    <color name="ledger_page">#F4F6F9</color>
-    <color name="ledger_page_glow">#EAEFF5</color>
-    <color name="ledger_page_mist">#74C8D9F1</color>
+    <color name="ride_ledger_icon_background">#0E1318</color>
+    <color name="ledger_page">#F2F5F7</color>
+    <color name="ledger_page_glow">#E1E8EE</color>
+    <color name="ledger_page_mist">#60D1DDE8</color>
     <color name="ledger_surface">#FFFFFF</color>
-    <color name="ledger_glass">#B8FFFFFF</color>
-    <color name="ledger_glass_edge">#EBFFFFFF</color>
-    <color name="ledger_sheet">#F9FBFF</color>
-    <color name="ledger_menu_glass">#FBFAFCFF</color>
+    <color name="ledger_glass">#CFF9FCFD</color>
+    <color name="ledger_glass_end">#CAEDF2F7</color>
+    <color name="ledger_glass_edge">#FAFFFFFF</color>
+    <color name="ledger_glass_rim">#56FFFFFF</color>
+    <color name="ledger_glass_glint">#DEFFFFFF</color>
+    <color name="ledger_glass_action">#DAFFFFFF</color>
+    <color name="ledger_glass_action_end">#C2E9EFF5</color>
+    <color name="ledger_chip">#21445465</color>
+    <color name="ledger_chip_text">#53606F</color>
+    <color name="ledger_tool_heading">#464E59</color>
+    <color name="ledger_tool_icon">#252F3B</color>
+    <color name="ledger_chevron">#929DAA</color>
+    <color name="ledger_sheet">#F8FBFC</color>
+    <color name="ledger_menu_glass">#E8F5F9FC</color>
     <color name="ledger_nested">#7AFFFFFF</color>
     <color name="ledger_ink">#0F172A</color>
     <color name="ledger_title">#0F172A</color>
-    <color name="ledger_muted">#64748B</color>
+    <color name="ledger_muted">#526070</color>
     <color name="ledger_hint">#94A3B8</color>
     <color name="ledger_primary">#111827</color>
     <color name="ledger_on_primary">#FFFFFF</color>
@@ -20,7 +30,7 @@
     <color name="ledger_soft">#0D334155</color>
     <color name="ledger_stroke">#0F0F172A</color>
     <color name="ledger_field_line">#59717D8E</color>
-    <color name="ledger_divider">#190F172A</color>
+    <color name="ledger_divider">#25354354</color>
     <color name="ledger_danger">#B94450</color>
     <color name="ledger_warning">#475569</color>
     <color name="ledger_pending_dot">#BA772B</color>
