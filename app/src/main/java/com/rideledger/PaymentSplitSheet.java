@@ -76,8 +76,6 @@ final class PaymentSplitSheet {
         shareNames = new TextView[trip.people()];
 
         if (sheetMode == Mode.MULTI_PAYER) {
-            TextView caption = style.text("每位成员实付金额（可分别选币种）", LedgerStyle.LABEL, style.muted);
-            content.addView(caption, fullWidth(8));
             paymentFields = new ExpensePaymentFields(activity, forms, style, trip, () -> currencyCode,
                     this.initialPaymentCurrency, payments);
             paymentFields.showPayments(true);
@@ -143,15 +141,13 @@ final class PaymentSplitSheet {
         if (code.isEmpty() && originalCustom != null) code = originalCustom.currency;
         splitCurrency = Money.code(code.isEmpty() ? currencyCode : code);
         String displayCurrency = splitCurrency;
-        TextView caption = style.text("每位成员承担金额（" + displayCurrency + "）", LedgerStyle.LABEL, style.muted);
-        content.addView(caption, fullWidth(initialPayments != null ? 4 : 8));
         if (initialPayments != null && initialPayments.isMultiCurrency()) {
             TextView hint = style.text("多币种多人付款暂不支持自定义分摊，请选择全员平摊或各自承担",
-                    LedgerStyle.CAPTION, style.accentAmber);
+                    LedgerStyle.CAPTION, style.muted);
             content.addView(hint, fullWidth(8));
         } else if (initialPayments != null && !initialPaymentCurrency.isEmpty()) {
             TextView hint = style.text("当前多人实付合计 " + Money.format(initialPayments.total, initialPaymentCurrency),
-                    LedgerStyle.CAPTION, style.accentAmber);
+                    LedgerStyle.CAPTION, style.muted);
             content.addView(hint, fullWidth(8));
         }
         shares = new EditText[trip.people()];
@@ -165,7 +161,7 @@ final class PaymentSplitSheet {
             shareNames[i] = (TextView) row.getChildAt(0);
             shareNames[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 2));
             shares[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
-            shares[i].setGravity(Gravity.END);
+            shares[i].setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             if (originalCustom != null && displayCurrency.equals(originalCustom.currency))
                 shares[i].setText(Money.amountText(originalCustom.share(member), displayCurrency));
             if (i > 0) FormInput.next(shares[i - 1], shares[i]);

@@ -104,7 +104,12 @@ final class SettlementSheet {
         currencies.addAll(extraCurrencies);
         if (!targetCode.isEmpty()) currencies.add(targetCode);
         List<String> options = new ArrayList<>(currencies);
+        options.add("手动输入");
         style.showChoices(anchor, options, options.indexOf(targetCode), index -> {
+            if (index == options.size() - 1) {
+                LedgerForms.enterCurrencyCode(target);
+                return;
+            }
             String code = options.get(index);
             target.setText(code);
             target.setSelection(code.length());

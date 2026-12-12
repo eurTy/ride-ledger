@@ -20,14 +20,11 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.Window;
-import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.io.IOException;
@@ -164,6 +161,7 @@ final class ReceiptUi {
         LinearLayout.LayoutParams buttonSize = new LinearLayout.LayoutParams(dp(48), dp(48));
         buttonSize.setMarginStart(dp(10));
         row.addView(button, buttonSize);
+        LedgerStyle.pressFeedback(button);
         button.setOnClickListener(view -> press(button, trip.id, eventId, false));
         button.setOnLongClickListener(view -> {
             press(button, trip.id, eventId, true);
@@ -179,7 +177,7 @@ final class ReceiptUi {
         button.setContentDescription(hint);
         button.setTooltipText(hint);
         button.setBackground(style.rounded(attached ? style.surface : Color.TRANSPARENT, 0, CAMERA_BUTTON_RADIUS));
-        button.setForeground(style.ripple(style.rounded(Color.TRANSPARENT, attached ? style.primary : style.stroke,
+        button.setForeground(style.ripple(style.rounded(Color.TRANSPARENT, attached ? style.stroke : Color.TRANSPARENT,
                 CAMERA_BUTTON_RADIUS), CAMERA_BUTTON_RADIUS));
         button.showCamera();
     }
@@ -193,7 +191,7 @@ final class ReceiptUi {
     private void press(ReceiptButton button, String tripId, String eventId, boolean longPress) {
         if (picking()) {
             if (selection.importing || selection.request == 0) {
-                Toast.makeText(activity, "正在处理小票，请稍候", Toast.LENGTH_SHORT).show();
+                LedgerStyle.notice(activity, "正在处理小票，请稍候");
                 return;
             }
             // A new press can replace a picker that left no result. A late result keeps its own request code.
@@ -344,7 +342,7 @@ final class ReceiptUi {
             replaceDraft(tripId, token);
             if (ui != null && ui.targetButton != null) {
                 ui.paintDraft(ui.targetButton, token, thumb);
-                Toast.makeText(ui.activity, "小票已附上", Toast.LENGTH_SHORT).show();
+                LedgerStyle.notice(ui.activity, "小票已附上");
             }
         }
         finishSelection(null);
@@ -362,7 +360,7 @@ final class ReceiptUi {
             finishSelection(null);
             if (ui != null) {
                 ui.saved.accept(trip);
-                Toast.makeText(ui.activity, image == null ? "小票已移除" : "小票已保存", Toast.LENGTH_SHORT).show();
+                LedgerStyle.notice(ui.activity, image == null ? "小票已移除" : "小票已保存");
             }
         }, this::finishSelection);
     }
@@ -470,30 +468,13 @@ final class ReceiptUi {
         LinearLayout frame = new LinearLayout(activity);
         frame.setOrientation(LinearLayout.VERTICAL);
         frame.setBackgroundColor(style.photoBackdrop);
-        LinearLayout bar = new LinearLayout(activity);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(16), 0, dp(8), 0);
+        LinearLayout bar = style.topBar("小票", dialog::dismiss);
         bar.setBackgroundColor(style.surface);
-        TextView title = new TextView(activity);
-        title.setText("小票");
-        title.setTextSize(20);
-        title.setTextColor(style.title);
-        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button close = style.button("关闭", LedgerStyle.Action.OUTLINE, dialog::dismiss);
-        close.setMinWidth(dp(64));
-        close.setMinHeight(dp(LedgerStyle.COMPACT_HEIGHT));
-        close.setMinimumHeight(dp(LedgerStyle.COMPACT_HEIGHT));
-        LinearLayout.LayoutParams closeSize = new LinearLayout.LayoutParams(-2, -2);
-        closeSize.topMargin = closeSize.bottomMargin = dp(4);
-        bar.addView(close, closeSize);
         frame.addView(bar, new LinearLayout.LayoutParams(-1, -2));
         ZoomImage image = new ZoomImage(activity);
         image.setContentDescription("小票照片，可双指缩放");
         frame.addView(image, new LinearLayout.LayoutParams(-1, 0, 1));
         if (retake != null || pickGallery != null || remove != null) {
-            View rule = new View(activity);
-            rule.setBackgroundColor(style.divider);
-            frame.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
             LinearLayout actionsBar = new LinearLayout(activity);
             actionsBar.setOrientation(LinearLayout.HORIZONTAL);
             actionsBar.setBackgroundColor(style.surface);
@@ -518,12 +499,6 @@ final class ReceiptUi {
         preview = dialog;
         dialog.setOnDismissListener(ignored -> { if (preview == dialog) preview = null; });
         dialog.show();
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.getInsetsController().setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
-        } else {
-            View decor = window.getDecorView();
-            decor.setSystemUiVisibility(decor.getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        }
         images.execute(() -> {
             Bitmap bitmap = null;
             try {

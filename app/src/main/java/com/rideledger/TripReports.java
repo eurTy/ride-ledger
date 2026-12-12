@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.os.Handler;
 import android.os.Looper;
-import android.widget.Toast;
 
 import java.util.concurrent.Executor;
 
@@ -55,7 +54,7 @@ final class TripReports {
             } catch (RuntimeException error) {
                 main.post(() -> {
                     if (canShow(request))
-                        Toast.makeText(activity, "无法读取旅行报告，请重试", Toast.LENGTH_SHORT).show();
+                        LedgerStyle.notice(activity, "无法读取旅行报告，请重试");
                 });
             }
         });

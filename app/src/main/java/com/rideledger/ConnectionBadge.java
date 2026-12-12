@@ -34,8 +34,10 @@ final class ConnectionBadge extends TextView {
         setMaxLines(2);
         setEllipsize(TextUtils.TruncateAt.END);
         setMinHeight(dp(LedgerStyle.COMPACT_HEIGHT));
-        setPadding(dp(4), 0, dp(4), 0);
-        setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
+        setBackground(new android.graphics.drawable.InsetDrawable(
+                style.ripple(style.glass(LedgerStyle.PILL_RADIUS), LedgerStyle.PILL_RADIUS), 0, dp(6), 0, dp(6)));
+        setPadding(dp(11), 0, dp(11), 0);
+        LedgerStyle.pressFeedback(this);
         setOnClickListener(view -> reconnect.run());
         setOnLongClickListener(view -> {
             details.run();
@@ -50,7 +52,7 @@ final class ConnectionBadge extends TextView {
         searching = canReconnect && state.searching;
         if (searching) {
             icon(text, Symbol.SEARCH, style.primary);
-            text.append(" 查找队友…");
+            text.append(" 搜索中");
             description.append("正在查找队友");
         } else if (state.links.isEmpty()) {
             icon(text, Symbol.OFFLINE, style.muted);
@@ -163,8 +165,10 @@ final class ConnectionBadge extends TextView {
                     canvas.drawLine(13, 5.7f, 10, 5.7f, paint);
                     break;
                 case SEARCH:
-                    float angle = ValueAnimator.areAnimatorsEnabled() ? SystemClock.uptimeMillis() % 900L * 0.4f : 0f;
-                    canvas.drawArc(2.8f, 2.8f, 13.2f, 13.2f, angle, 265, false, paint);
+                    double phase = (SystemClock.uptimeMillis() % 1700L) * Math.PI / 850;
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setAlpha(ValueAnimator.areAnimatorsEnabled() ? 166 + (int) (86 * Math.sin(phase)) : 255);
+                    canvas.drawCircle(8, 8, 3.5f, paint);
                     break;
             }
             canvas.restoreToCount(save);

@@ -1,7 +1,6 @@
 package com.rideledger;
 
 import android.Manifest;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -37,7 +36,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public final class TeamSetupActivity extends Activity {
+public final class TeamSetupActivity extends LedgerActivity {
     static final String MODE = "mode", TRIP = "trip";
     static final String CREATE = "create", JOIN = "join", INVITE = "invite";
     private static final int SCAN = 1, IMAGE = 2, CAMERA_PERMISSION = 3;
@@ -171,13 +170,13 @@ public final class TeamSetupActivity extends Activity {
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setFocusableInTouchMode(true);
-        body.setBackground(style.card());
+        style.panel(body, LedgerStyle.CARD_RADIUS);
         int cardInset = dp(LedgerStyle.CARD_INSET);
         body.setPadding(cardInset, cardInset, cardInset, cardInset);
         content.addView(body, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(style.page);
+        root.setBackground(style.pageBackdrop());
         root.addView(style.topBar(heading, this::finish));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         FormInput.fitActivityWindow(getWindow(), root);
@@ -207,7 +206,7 @@ public final class TeamSetupActivity extends Activity {
             });
             return;
         }
-        TextView tripTitle = style.heading(current.name, LedgerStyle.SECTION_TITLE);
+        TextView tripTitle = style.sectionHeading(current.name);
         tripTitle.setMaxLines(2);
         tripTitle.setEllipsize(TextUtils.TruncateAt.END);
         body.addView(tripTitle, new LinearLayout.LayoutParams(-1, -2));
@@ -231,7 +230,7 @@ public final class TeamSetupActivity extends Activity {
         try {
             String code = creator.invite(current);
             qr.setImageBitmap(InviteQr.image(code, dp(280)));
-        } catch (Exception error) { text(body, "无法生成二维码，请检查旅行信息。", LedgerStyle.LABEL, style.danger); }
+        } catch (Exception error) { text(body, "无法生成二维码，请检查旅行信息。", LedgerStyle.LABEL, style.warning); }
     }
 
     private void showTextInvite(LedgerStore.Trip current) {
@@ -271,14 +270,14 @@ public final class TeamSetupActivity extends Activity {
                 try { startActivityForResult(pick, IMAGE); }
                 catch (ActivityNotFoundException ignored) { updateText(status, "此设备没有可用的图片选择器，可使用令牌。"); }
             });
-            tokenToggle = button(body, "令牌（备用）", LedgerStyle.Action.QUIET, () -> setTokenExpanded(!tokenExpanded));
+            tokenToggle = button(body, "令牌", LedgerStyle.Action.QUIET, () -> setTokenExpanded(!tokenExpanded));
             manual = new EditText(this);
             manual.setContentDescription("备用令牌");
             manual.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             manual.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
             manual.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
             manual.setMaxLines(4);
-            style.input(manual);
+            style.boxedInput(manual);
             body.addView(manual, new LinearLayout.LayoutParams(-1, -2));
             readToken = button(body, "读取令牌", LedgerStyle.Action.OUTLINE, () -> readInvite(value(manual)));
             setTokenExpanded(tokenExpanded);
@@ -290,7 +289,7 @@ public final class TeamSetupActivity extends Activity {
         } else {
             tripLabels(body, current);
             text(body, "本人名称 · " + current.nameOf(current.localPerson), LedgerStyle.BODY, style.ink);
-            status = text(body, "正在加入小队...", LedgerStyle.LABEL, style.muted);
+            status = text(body, "正在加入小队…", LedgerStyle.LABEL, style.muted);
             joinHelp = text(body, "", LedgerStyle.LABEL, style.muted);
             history = text(body, "", LedgerStyle.LABEL, style.muted);
             retry = button(body, "重试连接", LedgerStyle.Action.PRIMARY, () -> {
@@ -330,7 +329,7 @@ public final class TeamSetupActivity extends Activity {
             seat = null;
             if (preview.team.openSeats) {
                 name = input(identity, "本人名称", 30);
-                nameConflict = text(identity, "", LedgerStyle.LABEL, style.danger);
+                nameConflict = text(identity, "", LedgerStyle.LABEL, style.warning);
                 nameConflict.setVisibility(View.GONE);
                 name.addTextChangedListener(new TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -359,7 +358,7 @@ public final class TeamSetupActivity extends Activity {
 
     private void setTokenExpanded(boolean expanded) {
         tokenExpanded = expanded;
-        tokenToggle.setText(expanded ? "令牌（备用）  ▴" : "令牌（备用）  ▾");
+        tokenToggle.setText(expanded ? "令牌  ▴" : "令牌  ▾");
         tokenToggle.setContentDescription(expanded ? "收起备用令牌" : "展开备用令牌");
         manual.setVisibility(expanded ? View.VISIBLE : View.GONE);
         readToken.setVisibility(expanded ? View.VISIBLE : View.GONE);
@@ -508,11 +507,12 @@ public final class TeamSetupActivity extends Activity {
     }
 
     private EditText input(LinearLayout parent, String label, int length) {
-        TextView caption = text(parent, label, LedgerStyle.LABEL, style.muted);
+        TextView caption = text(parent, label, LedgerStyle.BODY, style.muted);
+        caption.setTypeface(LedgerStyle.MEDIUM);
         EditText field = new EditText(this);
         field.setId(View.generateViewId());
         caption.setLabelFor(field.getId());
-        field.setHint(label);
+        field.setContentDescription(label);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(length)});
@@ -520,7 +520,7 @@ public final class TeamSetupActivity extends Activity {
         // Keep the keyboard's Next/Done actions while allowing long names to wrap on screen.
         field.setHorizontallyScrolling(false);
         field.setMaxLines(3);
-        style.input(field);
+        style.boxedInput(field);
         FormInput.done(field);
         parent.addView(field, new LinearLayout.LayoutParams(-1, -2));
         return field;
@@ -552,7 +552,9 @@ public final class TeamSetupActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         body.addView(header, new LinearLayout.LayoutParams(-1, -2));
-        TextView label = text(header, "小队人数", LedgerStyle.LABEL, style.muted);
+        header.setPadding(0, dp(10), 0, 0);
+        TextView label = text(header, "小队人数", LedgerStyle.BODY, style.muted);
+        label.setTypeface(LedgerStyle.MEDIUM);
         label.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         TextView value = text(header, "1 人", 16, style.primary);
         value.setTypeface(LedgerStyle.MEDIUM);

@@ -53,7 +53,12 @@ final class SyncEngine {
             this.pending = pending;
             this.checkedAt = checkedAt;
             this.checkedChannel = checkedChannel;
-            this.failure = failure;
+            // Only the details view suppresses a failed probe of an alternate route.
+            // Keep the original failure available after contact expires or a new entry arrives.
+            boolean alternateProbe = failure != null && failure.stage == FailureStage.CONNECT
+                    && pending == 0 && checkedAt > 0 && link != null && link.channel == checkedChannel
+                    && failure.channel != checkedChannel;
+            this.failure = alternateProbe ? null : failure;
         }
     }
 

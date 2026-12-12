@@ -31,22 +31,46 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug assembleRelease --no-daemon
 
-      - name: Package Release Artifacts
-        run: |
-          VERSION="${GITHUB_REF_NAME:-dev}"
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release-unsigned.apk "dist/ride-ledger-${VERSION}-unsigned.apk"
-          sha256sum "dist/ride-ledger-${VERSION}-unsigned.apk" > "dist/ride-ledger-${VERSION}-unsigned.apk.sha256"
-
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ride-ledger-apks
-          path: dist/*
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+
+      # The signed phone build comes from the tested release commit. The signing
+      # key stays on the development machine. Never publish the unsigned CI build.
+      - name: Verify installable APK and prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]]
+          apk="downloads/$version.apk"
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          "$tools/apksigner" verify --print-certs "$apk" > signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: d436c22e2346a3bca03f64e9296317c4f4e468c0ab46b8dd0799c7746ab28ac4' signer.txt
+          identity() {
+            "$tools/aapt2" dump badging "$1" | awk '/^package: / {print $2, $3, $4}'
+          }
+          package="$(identity "$apk")"
+          [[ "$package" == "name='com.rideledger' versionCode="*" versionName='$version'" ]]
+          [[ "$package" == "$(identity app/build/outputs/apk/release/app-release-unsigned.apk)" ]]
+          (cd downloads && sha256sum --check --strict "$version.apk.sha256")
+          awk -v v="$version" '/^## / { if (show) exit; show=($2==v); next } show' CHANGELOG.md > notes.md
+          test -s notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
-          generate_release_notes: true
+          name: Ride Ledger ${{ steps.package.outputs.version }} · Android
+          body_path: notes.md
+          files: |
+            downloads/${{ steps.package.outputs.version }}.apk
+            downloads/${{ steps.package.outputs.version }}.apk.sha256
+          fail_on_unmatched_files: true
+          make_latest: true

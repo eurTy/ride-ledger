@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="ledger_light_bars">true</bool>
+    <style name="LedgerBase" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="LedgerDialogBase" parent="android:style/Theme.Material.Light.Dialog.Alert" />
+    <style name="LedgerPopupWindow" parent="android:style/Widget.Material.Light.PopupWindow">
+        <item name="android:overlapAnchor">false</item>
+    </style>
+    <style name="LedgerPopupMenu" parent="android:style/Widget.Material.Light.PopupMenu">
+        <item name="android:popupBackground">@drawable/ledger_menu_background</item>
+    </style>
+</resources>

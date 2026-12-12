@@ -12,7 +12,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -72,7 +71,7 @@ final class SyncDetailsDialog {
         ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("RideLedger 同步诊断", report.toString().trim()));
-            Toast.makeText(activity, "已复制同步诊断信息", Toast.LENGTH_SHORT).show();
+            LedgerStyle.notice(activity, "已复制同步诊断信息");
         }
     }
 
@@ -109,10 +108,10 @@ final class SyncDetailsDialog {
         for (int i = 0; i < peers.size(); i++) {
             LinearLayout member = new LinearLayout(activity);
             member.setOrientation(LinearLayout.VERTICAL);
-            member.setBackground(style.card());
+            member.setBackground(style.glass(16));
             int inset = style.dp(LedgerStyle.CARD_INSET);
             member.setPadding(inset, inset, inset, inset);
-            member.addView(style.heading(rows.get(2 * i + 1), LedgerStyle.BODY));
+            member.addView(style.sectionHeading(rows.get(2 * i + 1)));
             TextView detail = style.text(rows.get(2 * i + 2), LedgerStyle.CAPTION, style.muted);
             detail.setPadding(0, style.dp(LedgerStyle.ITEM_GAP), 0, 0);
             member.addView(detail);

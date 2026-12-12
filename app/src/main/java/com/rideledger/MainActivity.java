@@ -2,7 +2,6 @@ package com.rideledger;
 
 import android.Manifest;
 import android.animation.ValueAnimator;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -24,7 +23,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -41,7 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends LedgerActivity {
     private static final int QUICK = 0, REVIEW = 1, TRIPS = 2;
     private LedgerStyle style;
     private LedgerStore store;
@@ -76,10 +74,10 @@ public final class MainActivity extends Activity {
     private final QuickEntryDrafts.Listener quickWriteListener = this::onQuickWriteFinished;
     private String currentTripId;
     private String recordFilter = "all";
-    private boolean deletingTrips;
+    private TextView syncBadge;
     private int screen = TRIPS;
     private TextView syncView;
-    private boolean animateTabTransition;
+    private int previousTab = -1;
     private View bottomBarView;
     private LedgerKeyboard ledgerKeyboard;
     private static final int REQUEST_TEAM = 74;
@@ -128,6 +126,7 @@ public final class MainActivity extends Activity {
         screen = currentTripId == null ? TRIPS : state == null ? QUICK : state.getInt("screen", QUICK);
         if (state != null) recordFilter = state.getString("recordFilter", "all");
         render();
+        if (state != null) LedgerStyle.appear(findViewById(android.R.id.content));
     }
 
     @Override public void onStart() {
@@ -251,7 +250,6 @@ public final class MainActivity extends Activity {
             return;
         }
         if (currentTripId != null && screen != QUICK) {
-            deletingTrips = false;
             screen = QUICK;
             render();
             teamTransport.recordsChanged();
@@ -276,7 +274,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateSync() {
-        if ((syncView == null && !syncDetails.isShowing()) || currentTripId == null) return;
+        if ((syncView == null && syncBadge == null && !syncDetails.isShowing()) || currentTripId == null) return;
         LedgerStore.Trip trip = store.getTrip(currentTripId);
         if (trip == null || trip.team == null) return;
         if (!store.teamReady(trip)) {
@@ -284,6 +282,20 @@ public final class MainActivity extends Activity {
             if (syncView != null) syncView.setText(denied.isEmpty() ? "请打开登记进度继续首次登记。" : denied);
         } else {
             SyncEngine.Status state = teamTransport.syncState();
+            if (syncBadge != null) {
+                boolean pending = state.pending > 0;
+                if (screen == TRIPS) {
+                    syncBadge.setVisibility(pending ? View.VISIBLE : View.GONE);
+                    syncBadge.setText(String.valueOf(state.pending));
+                } else {
+                    syncBadge.setForeground(null);
+                    android.graphics.drawable.GradientDrawable dot = style.rounded(pending ? style.pendingDot : style.muted, 0, 4);
+                    dot.setSize(dp(6), dp(6));
+                    syncBadge.setForeground(dot);
+                    syncBadge.setForegroundGravity(Gravity.CENTER);
+                }
+                syncBadge.setContentDescription(state.label());
+            }
             if (reviewPanel != null) {
                 reviewPanel.updateSync(trip, state, SyncEngine.lastCheckedAt(this, trip));
             } else if (syncView != null) {
@@ -315,6 +327,7 @@ public final class MainActivity extends Activity {
 
     private LinearLayout page(ScrollView scroll) {
         scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         int inset = dp(LedgerStyle.PAGE_INSET);
@@ -335,30 +348,30 @@ public final class MainActivity extends Activity {
         recordsOverlay = null;
         reviewPanel = null;
         syncView = null;
+        syncBadge = null;
         bottomBarView = null;
         ledgerKeyboard = null;
         awaitingEnrollment = false;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(style.pageBackdrop());
+        root.setClipChildren(false);
         root.setFocusableInTouchMode(true);
         root.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
         snackbarHost = new FrameLayout(this);
         snackbarHost.addView(content, new FrameLayout.LayoutParams(-1, -1));
         root.addView(snackbarHost, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (animateTabTransition) {
-            animateTabTransition = false;
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                snackbarHost.setAlpha(0f);
-                snackbarHost.setTranslationY(dp(6));
-                snackbarHost.animate().alpha(1f).translationY(0f).setDuration(140)
-                        .setInterpolator(new DecelerateInterpolator()).start();
-            }
+        if (previousTab >= 0 && ValueAnimator.areAnimatorsEnabled()) {
+            snackbarHost.setAlpha(0f);
+            snackbarHost.setTranslationY(dp(6));
+            snackbarHost.animate().alpha(1f).translationY(0f).setDuration(140)
+                    .setInterpolator(new DecelerateInterpolator()).start();
         }
         if (currentTripId != null) {
             bottomBarView = bottomBar();
             root.addView(bottomBarView);
         }
+        previousTab = -1;
         if (currentTripId != null && screen == QUICK) {
             ledgerKeyboard = new LedgerKeyboard(this, style, root, visible -> {
                 if (bottomBarView != null) bottomBarView.setVisibility(visible ? View.GONE : View.VISIBLE);
@@ -374,26 +387,27 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout bottomBar() {
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setBackgroundColor(style.surface);
-        View divider = new View(this);
-        divider.setBackgroundColor(style.divider);
-        container.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setPadding(dp(10), dp(7), dp(10), dp(7));
+        SelectionTrack bar = new SelectionTrack(this, style.rounded(style.selected, style.stroke, LedgerStyle.PILL_RADIUS));
+        style.panel(bar, LedgerStyle.PILL_RADIUS);
+        int pad = dp(4);
+        bar.setPadding(pad, pad, pad, pad);
+        int inset = style.contentInset(style.windowWidth(), 20, 412);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
+        size.setMargins(inset, dp(6), inset, dp(10));
+        bar.setLayoutParams(size);
+        bar.setElevation(dp(7));
         navItem(bar, "记账", QUICK, R.drawable.ic_ledger_receipt);
         navItem(bar, "复盘", REVIEW, R.drawable.ic_ledger_book);
-        navItem(bar, "旅行", TRIPS, R.drawable.ic_ledger_balance);
-        container.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        return container;
+        navItem(bar, "旅行", TRIPS, R.drawable.ic_ledger_trip);
+        if (previousTab >= 0) bar.select(previousTab);
+        bar.select(screen);
+        return bar;
     }
 
     private void navItem(LinearLayout bar, String title, int target, int iconRes) {
         boolean selected = screen == target;
         int tint = selected ? style.primary : style.muted;
-        TextView item = style.text(title, LedgerStyle.CAPTION, tint);
+        TextView item = style.text(title, 12, tint);
         item.setGravity(Gravity.CENTER);
         item.setSingleLine(true);
         item.setEllipsize(TextUtils.TruncateAt.END);
@@ -404,20 +418,19 @@ public final class MainActivity extends Activity {
         android.graphics.drawable.Drawable icon = getDrawable(iconRes);
         if (icon != null) {
             icon = icon.mutate();
-            int size = dp(18);
+            int size = dp(20);
             icon.setBounds(0, 0, size, size);
             icon.setTint(tint);
             item.setCompoundDrawablesRelative(null, icon, null, null);
             item.setCompoundDrawablePadding(dp(2));
         }
-        item.setBackground(style.ripple(selected ? style.rounded(style.selected, 0, LedgerStyle.CONTROL_RADIUS) : null,
-                LedgerStyle.CONTROL_RADIUS));
+        item.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
+        LedgerStyle.pressFeedback(item);
         item.setOnClickListener(v -> {
             if (target != screen) {
                 LedgerStyle.hapticTick(v);
-                animateTabTransition = true;
+                previousTab = screen;
             }
-            if (target != TRIPS) deletingTrips = false;
             boolean enteringLedger = target == QUICK && screen != QUICK;
             screen = target;
             render();
@@ -430,7 +443,6 @@ public final class MainActivity extends Activity {
     private void selectTrip(LedgerStore.Trip trip) {
         currentTripId = trip.id;
         recordFilter = "all";
-        deletingTrips = false;
         uiPrefs.edit().putString("last_trip", trip.id).apply();
         screen = QUICK;
         render();
@@ -456,51 +468,103 @@ public final class MainActivity extends Activity {
     private void renderTrips() {
         LinearLayout body = page();
         int inset = style.contentInset(style.windowWidth(), LedgerStyle.PAGE_INSET, LedgerStyle.PAGE_MAX_WIDTH);
-        body.setPadding(inset, body.getPaddingTop(), inset, body.getPaddingBottom());
-        heading(body, "我的旅行");
+        body.setPadding(inset, 0, inset, body.getPaddingBottom());
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView appearance = style.icon(R.drawable.ic_ledger_theme, "切换主题", null);
+        appearance.setOnClickListener(v -> chooseAppearance(style, v));
+        actions.addView(appearance, new LinearLayout.LayoutParams(dp(44), dp(48)));
+        Button create = style.button("＋ 新建", LedgerStyle.Action.OUTLINE, () -> openTeam(TeamSetupActivity.CREATE, null));
+        create.setContentDescription("新建小队旅行");
+        create.setTextSize(14);
+        create.setMinHeight(dp(44));
+        create.setMinimumHeight(dp(44));
+        create.setEnabled(Build.VERSION.SDK_INT >= 29);
+        actions.addView(create, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout header = style.tripTitleRow("我的旅行", actions);
+        TextView title = (TextView) header.getChildAt(0);
+        title.setAutoSizeTextTypeUniformWithConfiguration(16, 26, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        title.setMaxLines(1);
+        header.setPadding(0, dp(6), 0, dp(10));
+        body.addView(header, fullMargin());
         List<LedgerStore.Trip> trips = store.trips();
-        Button createTrip = style.button("新建小队旅行", LedgerStyle.Action.PRIMARY, () -> openTeam(TeamSetupActivity.CREATE, null));
-        createTrip.setEnabled(Build.VERSION.SDK_INT >= 29);
-        if (trips.isEmpty()) body.addView(createTrip, fullMargin());
-        else {
-            Button deleteTrip = style.button(deletingTrips ? "完成" : "删除旅行",
-                    deletingTrips ? LedgerStyle.Action.OUTLINE : LedgerStyle.Action.DANGER, () -> {
-                        deletingTrips = !deletingTrips;
-                        renderTrips();
-                    });
-            row(body, createTrip, deleteTrip);
-            if (deletingTrips) text(body, "点右侧 × 选择旅行，随后确认删除。", LedgerStyle.CAPTION, style.danger);
+        if (Build.VERSION.SDK_INT < 29) text(body, "创建和加入小队需要 Android 10 或以上", LedgerStyle.LABEL, style.muted);
+        if (trips.isEmpty()) {
+            LinearLayout empty = style.emptyState(R.drawable.ic_ledger_trip, "暂无旅行", null, null, null);
+            empty.setGravity(Gravity.CENTER);
+            empty.setMinimumHeight(dp(220));
+            body.addView(empty, fullMargin());
         }
-        if (Build.VERSION.SDK_INT < 29) text(body, "创建和加入小队需要 Android 10 或以上。", LedgerStyle.LABEL, style.muted);
-        section(body, "旅行列表");
-        if (trips.isEmpty()) body.addView(style.emptyState(R.drawable.ic_ledger_balance,
-                "还没有旅行账本", "新建小队旅行，或使用同伴的邀请二维码加入。", null, null), fullMargin());
         for (LedgerStore.Trip trip : trips) addTripCard(body, trip);
         LedgerStore.Trip current = currentTripId == null ? null : store.getTrip(currentTripId);
-        section(body, "备份与存储");
-        Button importBackup = button("导入账本备份", () -> backupCoordinator.chooseImportBackup());
+        LinearLayout storage = tripTools(body);
+        setting(storage, R.drawable.ic_ledger_import, "导入账本备份", null, backupCoordinator::chooseImportBackup);
         if (current != null && current.team != null && current.people() > 1 && store.teamReady(current) &&
                 current.team.issuer.equals(PeerIdentity.deviceId(this))) {
-            row(body, importBackup, button("管理席位", () -> manageSeats(current)));
-        } else {
-            body.addView(importBackup, fullMargin());
+            setting(storage, R.drawable.ic_ledger_seats, "管理席位", null, () -> manageSeats(current));
         }
         long photoBytes = current == null ? 0L : store.receipts.localPhotoBytes(current.id);
         if (photoBytes > 0) {
-            body.addView(button("清理小票缓存（" + formatBytes(photoBytes) + "）",
-                    () -> confirmClearReceiptCache(current, photoBytes)), fullMargin());
+            setting(storage, R.drawable.ic_ledger_bin, "清理小票缓存", style.text(formatBytes(photoBytes), 13, style.muted),
+                    () -> confirmClearReceiptCache(current, photoBytes));
         }
         if (Build.VERSION.SDK_INT >= 29) {
-            section(body, "同行与同步");
-            Button join = button("加入小队旅行", () -> openTeam(TeamSetupActivity.JOIN, null));
-            if (current == null || current.team == null || current.people() == 1 || !store.teamReady(current))
-                body.addView(join, fullMargin());
-            else row(body, join, button("邀请同伴", () -> openTeam(TeamSetupActivity.INVITE, current.id)));
-            if (current != null && current.team != null) {
-                syncView = text(body, "", LedgerStyle.CAPTION, style.muted);
+            LinearLayout team = tripTools(body);
+            setting(team, R.drawable.ic_ledger_join, "加入小队旅行", null, () -> openTeam(TeamSetupActivity.JOIN, null));
+            if (current != null && current.team != null && current.people() > 1 && store.teamReady(current)) {
+                syncBadge = style.text("", 12, style.primary);
+                syncBadge.setBackground(style.rounded(style.soft, 0, 14));
+                syncBadge.setPadding(dp(8), dp(2), dp(8), dp(2));
+                syncBadge.setVisibility(View.GONE);
+                setting(team, R.drawable.ic_ledger_invite, "邀请同伴", syncBadge,
+                        () -> openTeam(TeamSetupActivity.INVITE, current.id));
                 updateSync();
+            } else if (current != null && current.team != null && !store.teamReady(current)) {
+                setting(team, R.drawable.ic_ledger_seats, "查看登记进度", null,
+                        () -> openTeam(TeamSetupActivity.JOIN, current.id));
             }
         }
+    }
+
+    private LinearLayout tripTools(LinearLayout body) {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        style.panel(list, LedgerStyle.CARD_RADIUS);
+        list.setPadding(dp(8), dp(5), dp(8), dp(5));
+        LinearLayout.LayoutParams size = fullMargin();
+        size.bottomMargin = dp(LedgerStyle.SECTION_GAP);
+        body.addView(list, size);
+        return list;
+    }
+
+    private void setting(LinearLayout list, int glyph, String label, TextView detail, Runnable click) {
+        if (list.getChildCount() > 0) {
+            View rule = new View(this);
+            rule.setBackgroundColor(style.divider);
+            LinearLayout.LayoutParams inset = new LinearLayout.LayoutParams(-1, 1);
+            inset.setMarginStart(dp(42));
+            inset.setMarginEnd(dp(12));
+            list.addView(rule, inset);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(54));
+        row.setPaddingRelative(dp(10), dp(7), dp(8), dp(7));
+        row.setBackground(style.ripple(null, 16));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> click.run());
+        LedgerStyle.pressFeedback(row);
+        TextView name = style.text(label, LedgerStyle.BODY, style.ink);
+        name.setCompoundDrawablesRelativeWithIntrinsicBounds(glyph, 0, 0, 0);
+        name.setCompoundDrawablePadding(dp(12));
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (detail != null) row.addView(detail, new LinearLayout.LayoutParams(-2, -2));
+        ImageView next = new ImageView(this);
+        next.setImageResource(R.drawable.ic_ledger_next);
+        next.setColorFilter(style.muted);
+        next.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(next, new LinearLayout.LayoutParams(dp(20), dp(16)));
+        list.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void manageSeats(LedgerStore.Trip trip) {
@@ -561,48 +625,33 @@ public final class MainActivity extends Activity {
         return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
-    private Button tripReportAction(LedgerStore.Trip trip) {
-        Button report = style.button("查看报告", LedgerStyle.Action.QUIET, () -> tripReports.show(trip.id));
-        report.setTextSize(LedgerStyle.LABEL);
-        report.setPadding(dp(LedgerStyle.CONTROL_GAP), report.getPaddingTop(), 0, report.getPaddingBottom());
-        report.setSingleLine();
-        return report;
-    }
-
     private void addTripCard(LinearLayout body, LedgerStore.Trip trip) {
         boolean current = trip.id.equals(currentTripId);
-        boolean showReports = !deletingTrips;
         LinearLayout card = new LinearLayout(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(current ? style.rounded(style.surface, style.primary, LedgerStyle.CARD_RADIUS) : style.card());
-        card.setElevation(dp(1));
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPaddingRelative(dp(17), dp(8), dp(10), dp(10));
+        style.panel(card, LedgerStyle.CARD_RADIUS);
+        card.setForeground(style.ripple(null, LedgerStyle.CARD_RADIUS));
+        card.setFocusable(true);
+        card.setOnClickListener(view -> selectTrip(trip));
+        LedgerStyle.pressFeedback(card);
         LinearLayout.LayoutParams margin = fullMargin();
-        margin.bottomMargin = dp(LedgerStyle.CONTROL_GAP);
+        margin.bottomMargin = dp(LedgerStyle.SECTION_GAP);
         body.addView(card, margin);
-
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        int inset = dp(LedgerStyle.CARD_INSET);
-        info.setPadding(inset, dp(showReports ? 10 : 12), inset, dp(showReports ? 2 : 12));
-        info.setForeground(style.ripple(null, LedgerStyle.CARD_RADIUS));
-        info.setFocusable(true);
-        info.setOnClickListener(view -> selectTrip(trip));
-        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        info.addView(titleRow, fullMargin());
-        TextView title = style.heading(trip.name, 20);
-        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(style.heading(trip.name, 19), new LinearLayout.LayoutParams(0, -2, 1));
         if (current) {
-            TextView mark = style.text("当前", 12, style.primary);
-            mark.setTypeface(LedgerStyle.MEDIUM);
+            TextView mark = style.text("当前", 12, style.muted);
+            mark.setBackground(style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS));
             mark.setPadding(dp(10), dp(3), dp(10), dp(3));
-            mark.setBackground(style.rounded(style.selected, 0, LedgerStyle.PILL_RADIUS));
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-2, -2);
-            size.setMarginStart(dp(LedgerStyle.CONTROL_GAP));
-            titleRow.addView(mark, size);
+            line.addView(mark, new LinearLayout.LayoutParams(-2, -2));
         }
+        TextView more = style.icon(R.drawable.ic_ledger_more, "更多操作，" + trip.name, null);
+        more.setOnClickListener(v -> style.showChoices(v, Collections.singletonList("删除旅行"), -1,
+                ignored -> confirmDeleteTrip(trip)));
+        line.addView(more, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        card.addView(line, new LinearLayout.LayoutParams(-1, -2));
         List<String> names = new ArrayList<>();
         for (int i = 0; i < trip.people(); i++) {
             String member = trip.member(i);
@@ -610,40 +659,23 @@ public final class MainActivity extends Activity {
                     !member.equals(trip.localPerson)) continue;
             names.add(trip.nameOf(member) + (member.equals(trip.localPerson) ? "（我）" : ""));
         }
-        String members = trip.people() + " 人小队" + (names.isEmpty() ? "" : " · " + String.join("、", names));
+        String teamSize = trip.people() + " 人小队";
+        String roster = String.join("、", names);
+        String members = teamSize + (roster.isEmpty() ? "" : " · " + roster);
         TextView detail = style.text(members, LedgerStyle.CAPTION, style.muted);
         detail.setMaxLines(2);
-        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout memberRow = new LinearLayout(this);
-        memberRow.setGravity(Gravity.CENTER_VERTICAL);
-        if (showReports) {
-            Button report = tripReportAction(trip);
-            int available = tripContentWidth(body) - 2 * inset - dp(LedgerStyle.CONTROL_GAP) - LedgerStyle.textWidth(report);
-            CharSequence label = detail.getText();
-            boolean fitsBesideReport = available > 0
-                    && android.text.StaticLayout.Builder.obtain(label, 0, label.length(), detail.getPaint(), available)
-                            .setBreakStrategy(detail.getBreakStrategy()).build().getLineCount() <= detail.getMaxLines();
-            if (fitsBesideReport) {
-                memberRow.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
-                memberRow.addView(report, new LinearLayout.LayoutParams(-2, -2));
-            } else {
-                memberRow.setOrientation(LinearLayout.VERTICAL);
-                memberRow.addView(detail, new LinearLayout.LayoutParams(-1, -2));
-                LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(-2, -2);
-                action.gravity = Gravity.END;
-                memberRow.addView(report, action);
-            }
-        } else memberRow.addView(detail, new LinearLayout.LayoutParams(-1, -2));
-        info.addView(memberRow, new LinearLayout.LayoutParams(-1, -2));
-        info.setContentDescription(trip.name + (current ? "，当前旅行" : "") + "，" + members);
-        if (deletingTrips) {
-            Button remove = style.button("×", LedgerStyle.Action.DANGER, () -> confirmDeleteTrip(trip));
-            remove.setTextSize(20);
-            remove.setContentDescription("删除旅行 " + trip.name);
-            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(LedgerStyle.CONTROL_HEIGHT), -2);
-            size.setMarginEnd(dp(LedgerStyle.CONTROL_GAP));
-            card.addView(remove, size);
-        }
+        detail.setEllipsize(TextUtils.TruncateAt.END);
+        detail.setPaddingRelative(0, dp(3), dp(2), dp(6));
+        detail.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        detail.setContentDescription(members);
+        Button report = style.button("查看报告", LedgerStyle.Action.OUTLINE, () -> tripReports.show(trip.id));
+        report.setTextSize(LedgerStyle.LABEL);
+        report.setMinHeight(dp(44));
+        report.setMinimumHeight(dp(44));
+        LedgerIcon.trailing(report, R.drawable.ic_ledger_next);
+        LinearLayout lower = style.fittingRow(detail, report);
+        lower.setPaddingRelative(0, 0, dp(5), 0);
+        card.addView(lower, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private void openBluetoothSettings() {
@@ -677,7 +709,6 @@ public final class MainActivity extends Activity {
                         screen = TRIPS;
                     }
                     prefs.apply();
-                    deletingTrips = false;
                     recordFilter = "all";
                     render();
                     startSelectedSync();
@@ -707,9 +738,37 @@ public final class MainActivity extends Activity {
         LinearLayout body = page(scroll);
         int inset = dp(LedgerStyle.PAGE_INSET);
         body.setPadding(inset, 0, inset, dp(LedgerStyle.CONTROL_GAP));
-        TextView quickLabel = style.text("快速记账", LedgerStyle.CAPTION, style.muted);
-        quickLabel.setPadding(0, dp(6), 0, dp(6));
-        body.addView(style.tripTitleRow(trip.name, quickLabel), fullMargin());
+        if (trip.team != null && trip.people() > 1 && store.teamReady(trip)) {
+            syncBadge = style.text("", 12, style.muted);
+            syncBadge.setMinWidth(dp(44));
+            syncBadge.setMinHeight(dp(44));
+            syncBadge.setOnClickListener(v -> {
+                syncDetails.show();
+                updateSync();
+            });
+            updateSync();
+        }
+        LinearLayout header = style.tripTitleRow(trip.name, syncBadge);
+        TextView switcher = (TextView) header.getChildAt(0);
+        switcher.setMinHeight(dp(48));
+        switcher.setGravity(Gravity.CENTER_VERTICAL);
+        switcher.setFocusable(true);
+        switcher.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
+        switcher.setContentDescription("切换旅行，" + trip.name);
+        switcher.setOnClickListener(v -> {
+            List<LedgerStore.Trip> trips = store.trips();
+            List<String> names = new ArrayList<>();
+            int active = -1;
+            for (LedgerStore.Trip item : trips) {
+                if (item.id.equals(currentTripId)) active = names.size();
+                names.add(item.name);
+            }
+            style.showChoices(v, names, active, index -> {
+                LedgerStore.Trip latest = store.getTrip(trips.get(index).id);
+                if (latest != null && !latest.id.equals(currentTripId)) selectTrip(latest);
+            });
+        });
+        body.addView(header, fullMargin());
         if (!store.teamReady(trip)) {
             waitingForTeam(body);
             return;
@@ -824,7 +883,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void convertSettlement() { forms.showSettlement(trip, review); }
             @Override public void openQuickEntry() {
-                animateTabTransition = true;
+                previousTab = screen;
                 screen = QUICK;
                 render();
                 teamTransport.recordsChanged();
@@ -916,7 +975,7 @@ public final class MainActivity extends Activity {
         banner.setOrientation(LinearLayout.HORIZONTAL);
         banner.setGravity(Gravity.CENTER_VERTICAL);
         banner.setPadding(dp(16), dp(8), dp(10), dp(8));
-        banner.setBackground(style.rounded(style.surface, style.primary, LedgerStyle.CARD_RADIUS));
+        banner.setBackground(style.menu());
         banner.setElevation(dp(4));
 
         TextView label = style.text("已记一笔 · " + saved.summary, LedgerStyle.LABEL, style.title);
@@ -935,11 +994,12 @@ public final class MainActivity extends Activity {
         undoSize.setMarginStart(dp(LedgerStyle.CONTROL_GAP));
         banner.addView(undo, undoSize);
 
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
         int marginH = dp(LedgerStyle.PAGE_INSET);
-        params.setMargins(marginH, 0, marginH, dp(LedgerStyle.SECTION_GAP));
+        params.setMargins(marginH, dp(6), marginH, 0);
         undoBanner = banner;
         snackbarHost.addView(banner, params);
+        LedgerStyle.appear(banner);
         dismissUndo = this::dismissUndoBanner;
         mainHandler.postDelayed(dismissUndo, 5000);
     }
@@ -985,15 +1045,6 @@ public final class MainActivity extends Activity {
         else render();
     }
 
-    private void heading(LinearLayout body, String value) { addHeading(body, value, LedgerStyle.PAGE_TITLE); }
-    private void section(LinearLayout body, String value) { addHeading(body, value, LedgerStyle.SECTION_TITLE); }
-
-    private void addHeading(LinearLayout body, String value, int size) {
-        TextView view = style.heading(value, size);
-        view.setPadding(0, dp(8), 0, dp(6));
-        body.addView(view, fullMargin());
-    }
-
     private TextView text(LinearLayout body, String value, int sp, int color) {
         TextView view = style.text(value, sp, color);
         view.setPadding(0, dp(8), 0, dp(8));
@@ -1005,31 +1056,6 @@ public final class MainActivity extends Activity {
         return style.button(value, LedgerStyle.Action.OUTLINE, onClick);
     }
 
-    private int tripContentWidth(LinearLayout body) {
-        return style.windowWidth() - body.getPaddingLeft() - body.getPaddingRight();
-    }
-
-    private void row(LinearLayout body, Button first, Button second) {
-        LinearLayout line = new LinearLayout(this);
-        int gap = dp(LedgerStyle.CONTROL_GAP);
-        int width = tripContentWidth(body) - gap;
-        int firstWidth = LedgerStyle.textWidth(first), secondWidth = LedgerStyle.textWidth(second);
-        if (firstWidth + secondWidth <= width) {
-            boolean equal = Math.max(firstWidth, secondWidth) <= width / 2;
-            line.addView(first, new LinearLayout.LayoutParams(equal ? 0 : firstWidth, -2, 1));
-            LinearLayout.LayoutParams next = new LinearLayout.LayoutParams(equal ? 0 : secondWidth, -2, 1);
-            next.setMarginStart(gap);
-            line.addView(second, next);
-        } else {
-            line.setOrientation(LinearLayout.VERTICAL);
-            line.addView(first, new LinearLayout.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams next = new LinearLayout.LayoutParams(-1, -2);
-            next.topMargin = gap;
-            line.addView(second, next);
-        }
-        body.addView(line, fullMargin());
-    }
-
     private LinearLayout.LayoutParams fullMargin() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = dp(LedgerStyle.ITEM_GAP);
@@ -1037,7 +1063,7 @@ public final class MainActivity extends Activity {
     }
 
     private int dp(int value) { return style.dp(value); }
-    private void toast(String value) { Toast.makeText(this, value, Toast.LENGTH_SHORT).show(); }
+    private void toast(String value) { LedgerStyle.notice(this, value); }
     private void error(Exception e) {
         LedgerStyle.hapticReject(getWindow().getDecorView());
         toast(e.getMessage() == null ? "操作失败" : e.getMessage());

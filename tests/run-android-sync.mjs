@@ -17,9 +17,10 @@ const sdk = process.env.ANDROID_SDK_ROOT || 'E:\\Android_Sdk';
 const javaHome = process.env.JAVA_HOME || 'E:\\Android\\jbr';
 const adb = path.join(sdk, 'platform-tools', 'adb.exe');
 const serial = process.env.ANDROID_TEST_SERIAL || 'emulator-5554';
-const adbRun = (...args) => run(adb, ['-s', serial, ...args], {
-  windowsHide: true, maxBuffer: 2_000_000, timeout: 180000
+const runWithTimeout = (timeout, ...args) => run(adb, ['-s', serial, ...args], {
+  windowsHide: true, maxBuffer: 2_000_000, timeout
 });
+const adbRun = (...args) => runWithTimeout(180000, ...args);
 const output = path.join(project, 'build', 'android-sync-tests');
 const build = await run('powershell.exe', ['-NoProfile', '-File',
   path.join(project, 'tests', 'build-android-sync-tests.ps1'), '-Sdk', sdk, '-JavaHome', javaHome], {
@@ -84,7 +85,8 @@ try {
     lanPort, lanDropPort, lanCorruptPort
   };
   await adbRun('install', '-r', path.join(output, 'ride-ledger-sync-tests.apk'));
-  const { stdout } = await adbRun('shell', 'am', 'instrument', '-w', '-e', 'fixture', encode(data),
+  // This single process runs the whole suite, including the 10,051-operation ledger.
+  const { stdout } = await runWithTimeout(540000, 'shell', 'am', 'instrument', '-w', '-e', 'fixture', encode(data),
     'com.rideledger.synctest/com.rideledger.SyncTestInstrumentation');
   await mkdir(output, { recursive: true });
   await writeFile(path.join(output, 'instrumentation-result.txt'), stdout);

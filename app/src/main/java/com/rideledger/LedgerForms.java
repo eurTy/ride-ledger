@@ -3,10 +3,7 @@ package com.rideledger;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
 import android.text.Editable;
-import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -26,14 +23,12 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.function.Supplier;
 
 /** Renders cash and split forms. LedgerActions is the only write entry point. */
 final class LedgerForms {
@@ -67,7 +62,6 @@ final class LedgerForms {
     void showCustomSplit(LedgerStore.Trip trip, String code,
                                  LedgerActions.CustomSplit draft, Consumer<LedgerActions.CustomSplit> apply) {
         LinearLayout form = form();
-        text(form, "填写每人的分摊金额（" + code + "），空白按 0 计算", LedgerStyle.LABEL, style.muted);
         EditText[] inputs = new EditText[trip.people()];
         for (int i = 0; i < inputs.length; i++) {
             String member = trip.member(i);
@@ -76,6 +70,7 @@ final class LedgerForms {
             inputs[i] = compactAmount(row, personChoiceLabel(trip, member), "0");
             row.getChildAt(0).setLayoutParams(new LinearLayout.LayoutParams(0, -2, 2));
             inputs[i].setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+            inputs[i].setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             form.addView(row, fullMargin());
             if (draft != null && code.equals(draft.currency))
                 inputs[i].setText(Money.amountText(draft.share(member), code));
@@ -95,7 +90,7 @@ final class LedgerForms {
             @Override public void afterTextChanged(Editable value) { updateTotal.run(); }
         });
         updateTotal.run();
-        showSheet("自定义分摊", null, form, "应用分摊", (dialog, confirm, cancel, error) -> {
+        showSheet("自定义分摊", null, form, "完成", (dialog, confirm, cancel, error) -> {
             try {
                 LedgerActions.CustomSplit split = readSplit(trip, code, inputs);
                 if (split.total == 0) throw new IllegalArgumentException("分摊合计必须大于零");
@@ -208,32 +203,7 @@ final class LedgerForms {
         String[] modeLabels = {"全员平摊", "仅付款人", "自定义分摊"};
         Button[] modeButtons = new Button[modeLabels.length];
         int[] selectedMode = {0};
-        LinearLayout modeRow = new LinearLayout(activity) {
-            @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int widest = 0;
-                for (Button option : modeButtons) {
-                    if (option == null) continue;
-                    widest = Math.max(widest, LedgerStyle.textWidth(option) + dp(2));
-                }
-                boolean stack = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED
-                        && widest * modeButtons.length + dp(6) * (modeButtons.length - 1) > MeasureSpec.getSize(widthSpec);
-                int orientation = stack ? VERTICAL : HORIZONTAL;
-                if (getOrientation() != orientation) {
-                    setOrientation(orientation);
-                    for (int i = 0; i < modeButtons.length; i++) {
-                        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(
-                                stack ? -1 : 0, stack ? -2 : -1, stack ? 0 : 1);
-                        if (i > 0) {
-                            if (stack) size.topMargin = dp(6);
-                            else size.setMarginStart(dp(6));
-                        }
-                        modeButtons[i].setLayoutParams(size);
-                    }
-                }
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
-        modeRow.setBaselineAligned(false);
+        SelectionTrack modeRow = style.segments();
         form.addView(modeRow, fullMargin());
         LinearLayout shares = new LinearLayout(activity);
         shares.setOrientation(LinearLayout.VERTICAL);
@@ -251,7 +221,7 @@ final class LedgerForms {
             EditText input = new FormInput.AmountField(activity);
             input.setId(View.generateViewId());
             name.setLabelFor(input.getId());
-            input.setGravity(Gravity.END);
+            input.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             input.setHint("0");
             style.input(input);
             if (originalShares != null && originalShares.optLong(member) != 0)
@@ -265,7 +235,10 @@ final class LedgerForms {
         total.setFontFeatureSettings("tnum");
         NoteInput noteInput = expenseNote(form, trip.id, data.optString("note"), true);
         EditText note = noteInput.field;
-        receipts.besideNote(noteInput.input, trip, record.id, record.receipt);
+        View receipt = receipts.besideNote(noteInput.input, trip, record.id, record.receipt);
+        View noteRow = (View) receipt.getParent();
+        style.noteRow(noteRow);
+        ((LinearLayout.LayoutParams) noteRow.getLayoutParams()).topMargin = dp(14);
         FormInput.next(amount, currency);
         FormInput.next(inputs[inputs.length - 1], note);
         FormInput.done(note);
@@ -284,6 +257,7 @@ final class LedgerForms {
         for (EditText input : inputs) input.addTextChangedListener(watcher);
         Consumer<Integer> showMode = position -> {
             selectedMode[0] = position;
+            modeRow.select(position);
             for (int i = 0; i < modeButtons.length; i++) {
                 boolean active = i == position;
                 modeButtons[i].setSelected(active);
@@ -304,14 +278,10 @@ final class LedgerForms {
             option.setSingleLine(false);
             option.setEllipsize(null);
             option.setPadding(dp(6), dp(6), dp(6), dp(6));
-            android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-            bg.addState(new int[]{android.R.attr.state_selected}, style.rounded(style.selected, 0, LedgerStyle.CONTROL_RADIUS));
-            bg.addState(new int[0], style.rounded(style.surface, style.stroke, LedgerStyle.CONTROL_RADIUS));
-            option.setBackground(style.ripple(bg, LedgerStyle.CONTROL_RADIUS));
+            option.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
             option.setTextColor(new android.content.res.ColorStateList(
                     new int[][]{{android.R.attr.state_selected}, {}}, new int[]{style.primary, style.muted}));
-            LinearLayout.LayoutParams width = new LinearLayout.LayoutParams(0, -1, 1);
-            if (i > 0) width.setMarginStart(dp(6));
+            LinearLayout.LayoutParams width = new LinearLayout.LayoutParams(0, -2, 1);
             modeRow.addView(option, width);
             modeButtons[i] = option;
         }
@@ -512,6 +482,7 @@ final class LedgerForms {
         CurrencyInput currency = currencyInput(targetLine, trip.id, "结算币种", currencyHistory.quickDefault(trip.id), false, false);
         currency.caption.setPaddingRelative(0, 0, dp(LedgerStyle.CONTROL_GAP), 0);
         currency.caption.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        targetLine.setGravity(Gravity.CENTER);
         int codeWidth = LedgerStyle.textWidth(currency.field, "WWW");
         currency.field.setLayoutParams(new LinearLayout.LayoutParams(Math.max(dp(56), codeWidth), -2));
         currency.field.setGravity(Gravity.CENTER);
@@ -546,7 +517,6 @@ final class LedgerForms {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout sheet = new LinearLayout(activity);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(style.sheet());
         ScrollView scroll = new ScrollView(activity);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -559,12 +529,13 @@ final class LedgerForms {
         header.setPadding(dp(20), dp(12), dp(20), dp(4));
         content.addView(header, fullMargin());
         View handle = new View(activity);
-        handle.setBackground(style.rounded(style.stroke, 0, LedgerStyle.PILL_RADIUS));
+        handle.setBackground(style.rounded(style.fieldLine, 0, LedgerStyle.PILL_RADIUS));
         handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams handleSize = new LinearLayout.LayoutParams(dp(36), dp(4));
         handleSize.gravity = Gravity.CENTER_HORIZONTAL;
         header.addView(handle, handleSize);
-        TextView heading = style.heading(title, 22);
+        TextView heading = style.sectionHeading(title);
+        heading.setTextSize(21);
         heading.setPadding(0, dp(LedgerStyle.CONTROL_GAP), 0, dp(LedgerStyle.ITEM_GAP));
         header.addView(heading, fullMargin());
         if (subtitle != null) {
@@ -572,25 +543,21 @@ final class LedgerForms {
             caption.setPadding(0, 0, 0, dp(LedgerStyle.ITEM_GAP));
         }
         content.addView(form, new LinearLayout.LayoutParams(-1, -2));
-        View rule = new View(activity);
-        rule.setBackgroundColor(style.divider);
-        sheet.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
         LinearLayout footer = new LinearLayout(activity);
         footer.setOrientation(LinearLayout.VERTICAL);
         footer.setPadding(dp(20), dp(8), dp(20), dp(12));
         sheet.addView(footer, new LinearLayout.LayoutParams(-1, -2));
-        TextView error = text(footer, "", LedgerStyle.LABEL, style.danger);
+        TextView error = text(footer, "", LedgerStyle.LABEL, style.warning);
         error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         error.setVisibility(View.GONE);
         LinearLayout controls = new LinearLayout(activity);
         footer.addView(controls, new LinearLayout.LayoutParams(-1, -2));
         Button cancel = style.button("取消", LedgerStyle.Action.OUTLINE, dialog::dismiss);
         cancel.setId(android.R.id.button2);
-        cancel.setMinWidth(dp(80));
-        controls.addView(cancel, new LinearLayout.LayoutParams(-2, -2));
+        controls.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1));
         Button confirm = style.button(confirmLabel, LedgerStyle.Action.PRIMARY, null);
         confirm.setId(android.R.id.button1);
-        LinearLayout.LayoutParams confirmSize = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams confirmSize = new LinearLayout.LayoutParams(0, -2, 2.2f);
         confirmSize.setMarginStart(dp(LedgerStyle.CONTROL_GAP));
         controls.addView(confirm, confirmSize);
         confirm.setOnClickListener(view -> action.perform(dialog, confirm, cancel, error));
@@ -612,9 +579,9 @@ final class LedgerForms {
         dialog.setContentView(sheet);
         dialog.setCanceledOnTouchOutside(true);
         Window window = dialog.getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        style.sheet(window);
+        window.setWindowAnimations(R.style.LedgerSheetMotion);
         window.setGravity(Gravity.BOTTOM);
-        window.setDimAmount(.28f);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN |
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         activeForm = dialog;
@@ -623,6 +590,31 @@ final class LedgerForms {
                 activeForm = null;
                 settlementSheet = null;
                 dismissCurrencyMenu();
+            }
+        });
+        header.setOnTouchListener(new View.OnTouchListener() {
+            float start;
+            @Override public boolean onTouch(View view, android.view.MotionEvent event) {
+                if (!cancel.isEnabled()) return false;
+                switch (event.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        start = event.getRawY();
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        sheet.setTranslationY(Math.max(0, (event.getRawY() - start) * .5f));
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                        if (event.getRawY() - start > dp(90)) {
+                            dialog.dismiss();
+                            return true;
+                        }
+                        view.performClick();
+                        break;
+                    default: break;
+                }
+                sheet.animate().translationY(0).setDuration(180).setInterpolator(LedgerStyle.EASE).start();
+                return true;
             }
         });
         dialog.show();
@@ -658,7 +650,7 @@ final class LedgerForms {
     }
 
     private void editError(TextView error, Exception failure) {
-        error.setTextColor(style.danger);
+        error.setTextColor(style.warning);
         error.setText(failure.getMessage() == null ? "无法保存，请检查后重试" : failure.getMessage());
         error.setVisibility(View.VISIBLE);
     }
@@ -703,17 +695,21 @@ final class LedgerForms {
     }
 
     NoteInput expenseNote(LinearLayout form, String tripId, String value, boolean multipleLines) {
-        TextView caption = style.text("备注（可选）", multipleLines ? LedgerStyle.LABEL : LedgerStyle.CAPTION, style.muted);
-        if (!multipleLines) caption.setIncludeFontPadding(false);
-        EditText field = field(caption, "", false);
+        EditText field = new EditText(activity);
+        field.setId(View.generateViewId());
+        field.setSingleLine(!multipleLines);
+        style.input(field);
+        field.setHint("备注");
+        field.setContentDescription("备注");
+        field.setHintTextColor(style.muted);
+        field.setBackground(null);
+        field.setPaddingRelative(dp(14), dp(6), 0, dp(6));
         if (multipleLines) {
-            field.setSingleLine(false);
             field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             field.setMinLines(1);
             field.setMaxLines(5);
         }
         NoteInput note = new NoteInput(field, style, value, () -> noteHistory.options(tripId));
-        form.addView(caption, fullMargin());
         form.addView(note.input, fullMargin());
         return note;
     }
@@ -789,6 +785,8 @@ final class LedgerForms {
 
     private LinearLayout amountColumns(LinearLayout form, LinearLayout amountBox) {
         LinearLayout line = new LinearLayout(activity);
+        line.setBaselineAligned(false);
+        line.setGravity(Gravity.BOTTOM);
         form.addView(line, fullMargin());
         return addAmountColumns(line, amountBox);
     }
@@ -831,12 +829,13 @@ final class LedgerForms {
         CurrencyInput ci = currencyInput(temp, tripId, "货币", initial, true, true);
         ci.caption.setVisibility(View.GONE);
         ci.field.setTextSize(14);
-        ci.field.setMinimumHeight(dp(40));
+        ci.field.setMinimumHeight(dp(44));
+        ci.field.setContentDescription("货币");
         ci.field.setPaddingRelative(dp(6), dp(4), 0, dp(4));
         ci.historyButton.setTextSize(14);
         LinearLayout.LayoutParams histSize = (LinearLayout.LayoutParams) ci.historyButton.getLayoutParams();
-        histSize.width = dp(28);
-        histSize.height = dp(40);
+        histSize.width = dp(44);
+        histSize.height = dp(44);
         ci.historyButton.setLayoutParams(histSize);
         temp.removeView(ci.row);
         int width = LedgerStyle.textWidth(ci.field, "WWW") + histSize.width + dp(LedgerStyle.ITEM_GAP);
@@ -848,7 +847,14 @@ final class LedgerForms {
 
     private EditText currencyField(LinearLayout box, String tripId, String label, String initial,
                                    boolean quick, boolean rememberTyping) {
-        return currencyInput(box, tripId, label, initial, quick, rememberTyping).field;
+        CurrencyInput code = currencyInput(box, tripId, label, initial, quick, rememberTyping);
+        code.caption.setVisibility(View.GONE);
+        code.field.setContentDescription(label);
+        int width = LedgerStyle.textWidth(code.field, "WWW") + dp(48);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(width, -2);
+        size.setMarginStart(dp(10));
+        box.setLayoutParams(size);
+        return code.field;
     }
 
     private CurrencyInput currencyInput(LinearLayout box, String tripId, String label, String initial,
@@ -856,36 +862,38 @@ final class LedgerForms {
         TextView caption = text(box, label, quick ? LedgerStyle.CAPTION : LedgerStyle.LABEL, style.muted);
         if (quick) caption.setIncludeFontPadding(false);
         caption.setPadding(0, dp(3), 0, 0);
-        LinearLayout row = new LinearLayout(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
         EditText currency = new FormInput.CurrencyField(activity);
+        // The whole capsule picks a currency. Keep the cursor and text selection usable in manual mode.
+        LinearLayout row = new LinearLayout(activity) {
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent event) {
+                return (!currency.hasFocus() && currency.isEnabled()) || super.onInterceptTouchEvent(event);
+            }
+        };
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         currency.setId(View.generateViewId());
         caption.setLabelFor(currency.getId());
         style.input(currency);
-        currency.setTextSize(quick ? 16 : 18);
-        if (quick) {
-            row.setBackground(style.rounded(style.surface, style.stroke, LedgerStyle.CONTROL_RADIUS));
-            currency.setTextColor(style.title);
-            currency.setTypeface(LedgerStyle.MEDIUM);
-            currency.setPaddingRelative(dp(8), currency.getPaddingTop(), 0, currency.getPaddingBottom());
-            style.inputUnderline(currency, Color.TRANSPARENT);
-        }
+        currency.setTextSize(16);
+        row.setBackground(style.rounded(style.nested, style.stroke, LedgerStyle.PILL_RADIUS));
+        currency.setTextColor(style.title);
+        currency.setTypeface(LedgerStyle.MEDIUM);
+        currency.setPaddingRelative(dp(12), dp(4), 0, dp(4));
+        currency.setGravity(Gravity.CENTER);
+        currency.setBackground(null);
+        currency.setMinWidth(dp(44));
         currency.setSelectAllOnFocus(true);
         currency.setText(initial);
         row.addView(currency, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView historyButton = style.text(quick ? "⌄" : "▾", 16, quick ? style.muted : style.primary);
-        historyButton.setIncludeFontPadding(false);
-        historyButton.setGravity(Gravity.CENTER);
-        historyButton.setContentDescription("选择曾用" + label);
-        historyButton.setFocusable(true);
-        historyButton.setBackground(style.ripple(quick ? null : style.rounded(style.selected, 0, LedgerStyle.CONTROL_RADIUS),
-                LedgerStyle.CONTROL_RADIUS));
-        int control = dp(LedgerStyle.COMPACT_HEIGHT);
+        TextView historyButton = style.icon(R.drawable.ic_ledger_down, "选择曾用" + label, null);
+        int control = dp(44);
         LinearLayout.LayoutParams historySize = new LinearLayout.LayoutParams(control, control);
-        if (!quick) historySize.setMarginStart(dp(LedgerStyle.ITEM_GAP));
         row.addView(historyButton, historySize);
+        row.setOnClickListener(v -> {
+            if (currency.isEnabled() && historyButton.isEnabled()) historyButton.performClick();
+        });
+        LedgerStyle.pressFeedback(row);
         box.addView(row, fullMargin());
 
         if (rememberTyping) currency.addTextChangedListener(new TextWatcher() {
@@ -920,14 +928,24 @@ final class LedgerForms {
         return new CurrencyInput(currency, caption, historyButton, row);
     }
 
+    static void enterCurrencyCode(EditText currency) {
+        currency.post(() -> {
+            if (currency.isAttachedToWindow() && currency.isEnabled() && currency.requestFocus()) currency.selectAll();
+        });
+    }
+
     private void showCurrencyHistory(String tripId, EditText currency, TextView anchor, List<String> history) {
+        if (history.isEmpty()) {
+            enterCurrencyCode(currency);
+            return;
+        }
         LinearLayout list = new LinearLayout(activity);
         list.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(list);
-        String emptyMessage = "暂无曾用货币";
+        String manualLabel = "手动输入";
         TextView sample = style.text("", LedgerStyle.LABEL, style.muted);
-        int preferred = Math.max(dp(164), LedgerStyle.textWidth(sample, emptyMessage)
+        int preferred = Math.max(dp(164), LedgerStyle.textWidth(sample, manualLabel)
                 + dp(2 * LedgerStyle.CONTROL_GAP));
         int width = Math.min(style.windowWidth() - 2 * dp(LedgerStyle.PAGE_INSET), preferred);
         int gap = dp(LedgerStyle.ITEM_GAP);
@@ -937,10 +955,6 @@ final class LedgerForms {
         popup.setBackgroundDrawable(style.menu());
         popup.setElevation(dp(6));
         popup.setOutsideTouchable(true);
-        if (history.isEmpty()) {
-            TextView empty = text(list, emptyMessage, LedgerStyle.LABEL, style.muted);
-            empty.setGravity(Gravity.CENTER);
-        }
         for (String code : history) {
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -953,30 +967,39 @@ final class LedgerForms {
             choose.setSelected(selected);
             choose.setBackground(style.ripple(selected ? style.rounded(style.selected, 0, LedgerStyle.CONTROL_RADIUS) : null,
                     LedgerStyle.CONTROL_RADIUS));
+            LedgerStyle.pressFeedback(choose);
             choose.setOnClickListener(v -> {
                 currency.setText(code);
                 currency.setSelection(code.length());
                 popup.dismiss();
             });
             row.addView(choose, new LinearLayout.LayoutParams(0, -2, 1));
-            TextView remove = style.text("×", 20, style.danger);
+            TextView remove = style.text("×", 20, style.warning);
             remove.setGravity(Gravity.CENTER);
             remove.setContentDescription("移除曾用货币 " + code);
             remove.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
+            LedgerStyle.pressFeedback(remove);
             remove.setOnClickListener(v -> {
                 currencyHistory.remove(tripId, code);
                 list.removeView(row);
-                if (list.getChildCount() == 0) popup.dismiss();
+                if (list.getChildCount() == 1) popup.dismiss();
             });
             int control = dp(LedgerStyle.COMPACT_HEIGHT);
             row.addView(remove, new LinearLayout.LayoutParams(control, control));
             list.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
-        list.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        list.addView(style.button(manualLabel, LedgerStyle.Action.TINT, () -> {
+            popup.dismiss();
+            enterCurrencyCode(currency);
+        }), new LinearLayout.LayoutParams(-1, -2));
+        android.graphics.Rect padding = new android.graphics.Rect();
+        popup.getBackground().getPadding(padding);
+        int contentWidth = Math.max(1, width - padding.left - padding.right);
+        list.measure(View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int available = popup.getMaxAvailableHeight(anchor, gap);
         if (available <= 0) return;
-        popup.setHeight(Math.min(list.getMeasuredHeight(), available));
+        popup.setHeight(Math.min(list.getMeasuredHeight(), available) + padding.top + padding.bottom);
         if (historyPopup != null) historyPopup.dismiss();
         historyPopup = popup;
         popup.setOnDismissListener(() -> { if (historyPopup == popup) historyPopup = null; });

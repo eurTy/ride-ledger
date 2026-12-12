@@ -18,7 +18,7 @@ import android.widget.TextView;
 import java.math.BigDecimal;
 import java.util.function.Consumer;
 
-/** Built-in numeric (with 00/000 and +/-/=) and uppercase English QWERTY keyboard. */
+/** Built-in numeric (with 00/000 and +/-/=) and responsive currency code keyboard. */
 final class LedgerKeyboard extends LinearLayout {
     private static final int KEY_HEIGHT = 48;
     private static final int ROW_GAP = 6;
@@ -37,6 +37,8 @@ final class LedgerKeyboard extends LinearLayout {
     private boolean freshOperand;
     private EditText lastFocusedField;
     private final ViewTreeObserver.OnGlobalFocusChangeListener focusChanged = (oldView, newView) -> updateVisibility();
+    private final ViewTreeObserver.OnGlobalLayoutListener insetsChanged = this::avoidOverlappingKeyboards;
+    private boolean imeOverlapping;
 
     LedgerKeyboard(Context context, LedgerStyle style, View focusSink) {
         this(context, style, focusSink, null);
@@ -48,12 +50,8 @@ final class LedgerKeyboard extends LinearLayout {
         this.focusSink = focusSink;
         this.onVisibilityChanged = onVisibilityChanged;
         setOrientation(VERTICAL);
-        setBackgroundColor(style.page);
+        setBackground(style.glass(LedgerStyle.CARD_RADIUS));
         setVisibility(GONE);
-
-        View hairline = new View(context);
-        hairline.setBackgroundColor(style.divider);
-        addView(hairline, new LayoutParams(-1, style.dp(1)));
 
         FrameLayout deck = new FrameLayout(context);
         deck.setPadding(style.dp(8), style.dp(8), style.dp(8), style.dp(10));
@@ -86,7 +84,7 @@ final class LedgerKeyboard extends LinearLayout {
         exprPreview.setPadding(style.dp(6), 0, style.dp(6), 0);
         exprBar.addView(exprPreview, new LayoutParams(0, -2, 1f));
 
-        int opW = style.dp(44), opH = style.dp(36);
+        int opW = style.dp(44), opH = style.dp(44);
         String[] ops = {"+", "-", "="};
         for (int i = 0; i < ops.length; i++) {
             String op = ops[i];
@@ -107,7 +105,7 @@ final class LedgerKeyboard extends LinearLayout {
             opParams.setMarginStart(gap);
             exprBar.addView(key, opParams);
         }
-        LayoutParams barParams = new LayoutParams(-1, style.dp(38));
+        LayoutParams barParams = new LayoutParams(-1, opH);
         barParams.bottomMargin = gap;
         numericPad.addView(exprBar, barParams);
 
@@ -167,43 +165,41 @@ final class LedgerKeyboard extends LinearLayout {
         int rowGap = style.dp(ROW_GAP);
         int keyGap = style.dp(4);
         int keyHeight = style.dp(KEY_HEIGHT);
-        String[] letters = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
-        for (int r = 0; r < letters.length; r++) {
+        // Keep QWERTY where ten 44dp targets fit. Reflow the full alphabet on narrow phones.
+        int width = Math.min(style.windowWidth(), style.dp(LedgerStyle.FORM_MAX_WIDTH)) - style.dp(16);
+        int columns = Math.max(1, Math.min(10, (width + keyGap) / (style.dp(44) + keyGap)));
+        boolean wide = columns == 10;
+        String symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZ⌫";
+        String[] qwerty = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM⌫"};
+        int rows = wide ? qwerty.length : (symbols.length() + columns - 1) / columns;
+        for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(getContext());
             row.setOrientation(HORIZONTAL);
             row.setBaselineAligned(false);
             LayoutParams rowParams = new LayoutParams(-1, keyHeight);
             if (r > 0) rowParams.topMargin = rowGap;
-            if (r == 1) addSpacer(row, 0.5f);
-            else if (r == 2) addSpacer(row, 1.25f);
-
-            String line = letters[r];
+            String line = wide ? qwerty[r] : symbols.substring(r * columns, Math.min(symbols.length(), (r + 1) * columns));
+            float indent = wide && r == 2 ? 1.25f : (columns - line.length()) / 2f;
+            if (indent > 0) addSpacer(row, indent);
             for (int i = 0; i < line.length(); i++) {
                 String ch = String.valueOf(line.charAt(i));
-                TextView key = keyView(ch, 17, style.title, style.surface, style.stroke, 9);
+                boolean back = "⌫".equals(ch);
+                TextView key = keyView(ch, back ? 18 : 17, back ? style.primary : style.title,
+                        back ? style.soft : style.surface, style.stroke, 9);
                 key.setPadding(0, 0, 0, 0);
                 key.setIncludeFontPadding(false);
-                key.setOnClickListener(v -> insertLetter(ch));
-                LayoutParams params = new LayoutParams(0, -1, 1f);
-                if (i > 0 || r > 0) params.setMarginStart(keyGap);
+                if (back) {
+                    key.setContentDescription("退格，长按清空");
+                    key.setOnClickListener(v -> backspace());
+                    key.setOnLongClickListener(v -> clearField());
+                } else {
+                    key.setOnClickListener(v -> insertLetter(ch));
+                }
+                LayoutParams params = new LayoutParams(0, -1, wide && back ? 1.75f : 1f);
+                if (i > 0) params.setMarginStart(keyGap);
                 row.addView(key, params);
             }
-
-            if (r == 1) {
-                LayoutParams rightSpacer = new LayoutParams(0, -1, 0.5f);
-                rightSpacer.setMarginStart(keyGap);
-                View spacer = new View(getContext());
-                row.addView(spacer, rightSpacer);
-            } else if (r == 2) {
-                TextView del = keyView("⌫", 18, style.primary, style.soft, style.stroke, 9);
-                del.setPadding(0, 0, 0, 0);
-                del.setContentDescription("退格，长按清空");
-                del.setOnClickListener(v -> backspace());
-                del.setOnLongClickListener(v -> clearField());
-                LayoutParams delParams = new LayoutParams(0, -1, 1.75f);
-                delParams.setMarginStart(keyGap);
-                row.addView(del, delParams);
-            }
+            if (indent > 0 && !(wide && r == 2)) addSpacer(row, indent);
             englishPad.addView(row, rowParams);
         }
 
@@ -239,7 +235,7 @@ final class LedgerKeyboard extends LinearLayout {
     }
 
     private TextView buildActionKey() {
-        TextView action = keyView("完成", 15, style.surface, style.primary, 0, 10);
+        TextView action = keyView("完成", 15, style.onPrimary, style.primary, 0, 10);
         action.setOnClickListener(v -> performAction());
         return action;
     }
@@ -249,6 +245,10 @@ final class LedgerKeyboard extends LinearLayout {
         view.setTypeface(LedgerStyle.MEDIUM != null ? LedgerStyle.MEDIUM : Typeface.DEFAULT_BOLD);
         view.setGravity(Gravity.CENTER);
         view.setSingleLine(true);
+        if (getResources().getConfiguration().fontScale > 1.2f) {
+            view.setAutoSizeTextTypeUniformWithConfiguration(10, sp, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        LedgerStyle.pressFeedback(view);
         view.setFocusable(false);
         view.setFocusableInTouchMode(false);
         view.setBackground(style.ripple(style.rounded(fill, stroke, radius), radius));
@@ -258,17 +258,31 @@ final class LedgerKeyboard extends LinearLayout {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         getViewTreeObserver().addOnGlobalFocusChangeListener(focusChanged);
+        getViewTreeObserver().addOnGlobalLayoutListener(insetsChanged);
         updateVisibility();
     }
 
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnGlobalFocusChangeListener(focusChanged);
+        getViewTreeObserver().removeOnGlobalLayoutListener(insetsChanged);
+        imeOverlapping = false;
         super.onDetachedFromWindow();
     }
 
     @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         updateVisibility();
+    }
+
+    // A physical key can summon the IME after focus has already moved to a custom field.
+    // React once per appearance. The note and other ordinary text fields keep their own IME.
+    private void avoidOverlappingKeyboards() {
+        boolean overlap = getVisibility() == VISIBLE && hasWindowFocus() && FormInput.keyboardVisible(this);
+        if (overlap && !imeOverlapping) {
+            EditText field = activeField();
+            if (field != null) FormInput.hideSystemKeyboard(field);
+        }
+        imeOverlapping = overlap;
     }
 
     private void updateVisibility() {
@@ -380,6 +394,7 @@ final class LedgerKeyboard extends LinearLayout {
             return;
         }
         text.replace(start, end, insert);
+        target.setSelection(Math.min(start + insert.length(), target.length()));
         updateExprPreview(target);
         LedgerStyle.hapticTick(this);
     }
@@ -396,7 +411,9 @@ final class LedgerKeyboard extends LinearLayout {
             LedgerStyle.hapticReject(this);
             return;
         }
+        // Editable.replace can leave the replacement selected after selectAll().
         text.replace(start, end, letter);
+        target.setSelection(Math.min(start + letter.length(), target.length()));
         LedgerStyle.hapticTick(this);
     }
 

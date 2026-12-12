@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ledger_page">#090B0E</color>
+    <color name="ledger_page_glow">#12161D</color>
+    <color name="ledger_page_mist">#303B4555</color>
+    <color name="ledger_surface">#242933</color>
+    <color name="ledger_glass">#A3181C24</color>
+    <color name="ledger_glass_edge">#1FFFFFFF</color>
+    <color name="ledger_sheet">#181C24</color>
+    <color name="ledger_menu_glass">#FC1D222C</color>
+    <color name="ledger_nested">#0DFFFFFF</color>
+    <color name="ledger_ink">#F8FAFC</color>
+    <color name="ledger_title">#F8FAFC</color>
+    <color name="ledger_muted">#94A3B8</color>
+    <color name="ledger_hint">#64748B</color>
+    <color name="ledger_primary">#F8FAFC</color>
+    <color name="ledger_on_primary">#111827</color>
+    <color name="ledger_selected">#32FFFFFF</color>
+    <color name="ledger_soft">#0DFFFFFF</color>
+    <color name="ledger_stroke">#14FFFFFF</color>
+    <color name="ledger_field_line">#5D94A3B8</color>
+    <color name="ledger_divider">#18FFFFFF</color>
+    <color name="ledger_danger">#D65865</color>
+    <color name="ledger_warning">#CBD5E1</color>
+    <color name="ledger_pending_dot">#D9A45F</color>
+    <color name="ledger_pressed">#23FFFFFF</color>
+    <color name="ledger_photo_backdrop">#090B0E</color>
+</resources>

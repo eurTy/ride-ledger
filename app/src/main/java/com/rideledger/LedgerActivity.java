@@ -1,0 +1,42 @@
+package com.rideledger;
+
+import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.view.View;
+
+import java.util.Arrays;
+
+/** Apply the local appearance before Android inflates the window and its native dialogs. */
+abstract class LedgerActivity extends Activity {
+    private static final String PREF = "appearance", MODE = "night_mode";
+    private static final int[] MODES = {0, Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES};
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        int mode = base.getSharedPreferences(PREF, MODE_PRIVATE).getInt(MODE, 0);
+        if (mode == 0) return;
+        Configuration override = new Configuration();
+        override.uiMode = mode;
+        applyOverrideConfiguration(override);
+    }
+
+    final void chooseAppearance(LedgerStyle style, View anchor) {
+        int mode = getSharedPreferences(PREF, MODE_PRIVATE).getInt(MODE, 0);
+        int selected = mode == MODES[1] ? 1 : mode == MODES[2] ? 2 : 0;
+        style.showChoices(anchor, Arrays.asList("跟随系统", "浅色", "深色"), selected, index -> {
+            if (index == selected) return;
+            getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(MODE, MODES[index]).apply();
+            LedgerStyle.hapticTick(anchor);
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                recreate();
+                return;
+            }
+            View content = findViewById(android.R.id.content);
+            content.animate().alpha(.25f).setDuration(115).withEndAction(() -> {
+                if (!isFinishing() && !isDestroyed()) recreate();
+            }).start();
+        });
+    }
+}

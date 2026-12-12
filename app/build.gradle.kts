@@ -15,8 +15,8 @@ android {
         applicationId = "com.rideledger"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "0.2.17"
+        versionCode = 36
+        versionName = "0.2.18"
     }
 
     signingConfigs {

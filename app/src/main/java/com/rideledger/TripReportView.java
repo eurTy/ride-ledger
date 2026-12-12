@@ -63,10 +63,9 @@ final class TripReportView {
         Dialog dialog = new Dialog(activity, R.style.LedgerTheme);
         dialog.setTitle(TITLE);
         LinearLayout root = column();
-        root.setBackgroundColor(style.page);
+        root.setBackground(style.pageBackdrop());
         if (Build.VERSION.SDK_INT >= 28) root.setAccessibilityPaneTitle(TITLE);
         LinearLayout toolbar = style.topBar(TITLE, dialog::dismiss);
-        toolbar.setBackgroundColor(style.surface);
         modeToggle = style.button("", LedgerStyle.Action.TINT, null);
         modeToggle.setTextSize(LedgerStyle.CAPTION);
         int compact = style.dp(LedgerStyle.COMPACT_HEIGHT);
@@ -78,12 +77,11 @@ final class TripReportView {
         toggleSize.setMarginStart(style.dp(LedgerStyle.CONTROL_GAP));
         toolbar.addView(modeToggle, toggleSize);
         root.addView(toolbar);
-        divider(root);
 
         ScrollView scroll = new ScrollView(activity);
         LinearLayout body = column();
         int inset = style.contentInset(style.windowWidth(), LedgerStyle.PAGE_INSET, LedgerStyle.PAGE_MAX_WIDTH);
-        body.setPadding(inset, style.dp(LedgerStyle.PAGE_INSET), inset, style.dp(24));
+        body.setPadding(inset, style.dp(LedgerStyle.CONTROL_GAP), inset, style.dp(24));
         scroll.addView(body, new ScrollView.LayoutParams(FULL, WRAP));
         root.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
 
@@ -125,14 +123,14 @@ final class TripReportView {
         modeToggle.setVisibility(View.VISIBLE);
         modeToggle.setText(showConverted ? "切到换算前" : "切到换算后");
         modeToggle.setContentDescription(showConverted ? "切换到换算前原币种视图" : "切换到换算后" + conversion.target + "视图");
-        modeToggle.setTextColor(showConverted ? style.accentBlue : style.primary);
+        modeToggle.setTextColor(style.primary);
         modeToggle.setBackground(style.ripple(
-                style.rounded(showConverted ? style.accentBlueBg : style.selected, 0, LedgerStyle.PILL_RADIUS),
+                style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS),
                 LedgerStyle.PILL_RADIUS));
     }
 
     private void buildReport(LinearLayout body, TripStatistics statistics, Executor executor, Runnable convert) {
-        LinearLayout summary = card(body, true);
+        LinearLayout summary = summaryCard(body);
         summary.addView(style.heading(statistics.trip.name, 22));
         boolean solo = statistics.trip.people() == 1;
         if (!statistics.canVerifyTeam) {
@@ -141,18 +139,21 @@ final class TripReportView {
         }
         LedgerReport report = statistics.report;
         if (report.records.isEmpty()) {
-            caption(summary, solo ? "暂无账目" : "暂无已同步账目", style.muted);
-            if (statistics.pending) caption(summary, "还有账目待同步", style.warning);
+            TextView state = style.text(statistics.pending ? "尚有账目待同步" : solo ? "暂无账目" : "暂无已同步账目",
+                    LedgerStyle.BODY, style.muted);
+            state.setGravity(Gravity.CENTER);
+            state.setPadding(0, style.dp(36), 0, style.dp(36));
+            summary.addView(state, new LinearLayout.LayoutParams(FULL, WRAP));
             return;
         }
-        String scope = statistics.pending ? "仅统计已同步账目 · 还有账目待同步"
+        String scope = statistics.pending ? "待同步账目暂未计入统计"
                 : solo ? "本机账目统计" : "已同步账目统计";
         caption(summary, scope, statistics.pending ? style.warning : style.muted);
         if (conversion != null) {
             String modeNote = showConverted
-                    ? "当前视图：换算后（" + conversion.target + "）" + rateSummary()
-                    : "当前视图：换算前（原币种），点右上角可一键切回换算后";
-            caption(summary, modeNote, showConverted ? style.accentBlue : style.primary);
+                    ? "已折算为 " + conversion.target + "" + rateSummary()
+                    : "原币种";
+            caption(summary, modeNote, style.primary);
         }
 
         LedgerReport.Section totals = section(report, "支出总计");
@@ -177,13 +178,12 @@ final class TripReportView {
         String shareCurrency = convertedMode ? conversion.target : "";
         Map<String, String> shareQuotes = convertedMode ? convertedQuotes : Collections.emptyMap();
         if (convertedMode) {
-            LinearLayout settlementCard = card(body, false);
-            settlementCard.addView(style.heading("结算预览（已折算为 " + conversion.target + "）", LedgerStyle.SECTION_TITLE));
+            LinearLayout settlementCard = style.sectionCard(body, "结算预览（已折算为 " + conversion.target + "）", null);
             if (debts.isEmpty()) {
                 caption(settlementCard, "折算后无需转账", style.muted);
             } else {
-                for (LedgerSettlement.Debt debt : debts) {
-                    divider(settlementCard);
+                for (int i = 0; i < debts.size(); i++) {
+                    LedgerSettlement.Debt debt = debts.get(i);
                     stat(settlementCard, new LedgerReport.Entry(debt.payer + " 应还 " + debt.recipient, debt.amounts.get(0)), 18);
                 }
             }
@@ -200,27 +200,22 @@ final class TripReportView {
     }
 
     private void addTotals(LinearLayout summary, LedgerReport.Section totals) {
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(FULL, WRAP);
-        size.topMargin = style.dp(LedgerStyle.CONTROL_GAP);
-        summary.addView(style.heading(totals.title, LedgerStyle.SECTION_TITLE), size);
-        SortedMap<String, BigInteger> merged = showConverted && conversion != null ? new TreeMap<>() : null;
+        SortedMap<String, BigInteger> amounts = new TreeMap<>();
+        String count = "";
         for (LedgerReport.Entry entry : totals.entries) {
-            if ("支出笔数".equals(entry.label)) {
-                caption(summary, entry.value + "支出", style.muted);
-            } else if (merged != null) {
-                for (LedgerReport.AmountColumn column : entry.amountColumns) {
-                    for (Map.Entry<String, BigInteger> item : column.values.entrySet()) {
-                        merged.merge(item.getKey(), item.getValue(), BigInteger::add);
-                    }
-                }
-            } else {
-                addAmountTable(summary, style, entry.amountColumns, 20, false);
-            }
+            if ("支出笔数".equals(entry.label)) count = entry.value + "支出";
+            for (LedgerReport.AmountColumn column : entry.amountColumns)
+                column.values.forEach((code, value) -> amounts.merge(code, value, BigInteger::add));
         }
-        if (merged != null && !merged.isEmpty()) {
-            List<LedgerReport.AmountColumn> combined = Collections.singletonList(new LedgerReport.AmountColumn("", merged));
-            addAmountTable(summary, style, convertColumns(combined), 20, false);
-        }
+        LinearLayout title = style.fittingRow(style.sectionHeading(totals.title),
+                style.text(count, LedgerStyle.CAPTION, style.muted));
+        title.setPadding(0, style.dp(10), 0, 0);
+        summary.addView(title, new LinearLayout.LayoutParams(FULL, WRAP));
+        List<LedgerReport.AmountColumn> combined = Collections.singletonList(new LedgerReport.AmountColumn("", amounts));
+        LedgerReport.AmountColumn column = convertColumns(combined).get(0);
+        List<String> values = new ArrayList<>();
+        for (String code : new TreeSet<>(column.values.keySet())) values.add(amount(column, code) + " " + code);
+        style.spendingTotals(summary, values.toArray(new String[0]));
     }
 
     private void addSection(LinearLayout body, LedgerReport.Section section) {
@@ -232,16 +227,33 @@ final class TripReportView {
             rows.add(entry);
         }
         if (rows.isEmpty()) return;
-        LinearLayout card = card(body, false);
-        card.addView(style.heading(section.title, LedgerStyle.SECTION_TITLE));
-        for (LedgerReport.Entry entry : rows) {
-            divider(card);
+        LinearLayout card = style.sectionCard(body, section.title, null);
+        for (int i = 0; i < rows.size(); i++) {
+            LedgerReport.Entry entry = rows.get(i);
             if (entry.amountColumns.isEmpty()) stat(card, entry, LedgerStyle.BODY);
             else amountGroup(card, entry, false);
         }
     }
 
     private void amountGroup(LinearLayout card, LedgerReport.Entry entry, boolean member) {
+        if (!member && entry.amountColumns.size() == 1 && entry.memberTotals.isEmpty()
+                && entry.amountNote.isEmpty() && entry.amountColumns.get(0).label.isEmpty()) {
+            // Category and expense-type subtotals keep the unit with each number.
+            LedgerReport.AmountColumn column = convertColumns(entry.amountColumns).get(0);
+            LinearLayout values = column();
+            for (String code : new TreeSet<>(column.values.keySet())) {
+                TextView value = style.text(style.styledMoney(amount(column, code) + " " + code, .9f, .76f),
+                        16, style.title);
+                value.setTypeface(LedgerStyle.MEDIUM);
+                value.setFontFeatureSettings("tnum");
+                value.setGravity(Gravity.END);
+                values.addView(value, new LinearLayout.LayoutParams(FULL, WRAP));
+            }
+            LinearLayout row = style.fittingRow(style.text(entry.label, LedgerStyle.BODY, style.ink), values);
+            row.setPadding(0, style.dp(8), 0, style.dp(8));
+            card.addView(row, new LinearLayout.LayoutParams(FULL, WRAP));
+            return;
+        }
         boolean singleMember = entry.memberTotals.size() == 1;
         addAmountHeading(card, style, entry.label, singleMember ? "" : entry.amountNote, member);
         if (!singleMember) addAmountTable(card, style, convertColumns(entry.amountColumns), LedgerStyle.LABEL, member);
@@ -278,7 +290,7 @@ final class TripReportView {
         heading.setPaddingRelative(inset, member ? vertical : style.dp(LedgerStyle.CONTROL_GAP), inset, vertical);
         LinearLayout.LayoutParams headingSize = new LinearLayout.LayoutParams(FULL, WRAP);
         if (member) {
-            heading.setBackground(style.rounded(style.soft, 0, LedgerStyle.CONTROL_RADIUS));
+            heading.setPaddingRelative(inset, style.dp(12), inset, style.dp(6));
             headingSize.topMargin = gap;
         }
         TextView title = style.heading(label, member ? MEMBER_TITLE_SIZE : LedgerStyle.LABEL);
@@ -458,12 +470,11 @@ final class TripReportView {
         return null;
     }
 
-    private LinearLayout card(LinearLayout body, boolean highlighted) {
+    private LinearLayout summaryCard(LinearLayout body) {
         LinearLayout card = column();
-        int inset = style.dp(LedgerStyle.CARD_INSET);
+        int inset = style.dp(LedgerStyle.PAGE_INSET);
         card.setPadding(inset, inset, inset, inset);
-        card.setBackground(highlighted ? style.rounded(style.soft, style.stroke, LedgerStyle.CARD_RADIUS) : style.card());
-        card.setElevation(style.dp(1));
+        style.panel(card, LedgerStyle.CARD_RADIUS);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(FULL, WRAP);
         size.bottomMargin = style.dp(LedgerStyle.SECTION_GAP);
         body.addView(card, size);
@@ -472,6 +483,7 @@ final class TripReportView {
 
     private void caption(LinearLayout section, String text, int color) {
         TextView label = style.text(text, LedgerStyle.CAPTION, color);
+        label.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         label.setPadding(0, style.dp(LedgerStyle.ITEM_GAP), 0, 0);
         section.addView(label);
     }
@@ -491,12 +503,6 @@ final class TripReportView {
         value.setGravity(entry.label.isEmpty() ? Gravity.START : Gravity.END);
         value.setTypeface(LedgerStyle.MEDIUM);
         row.addView(value, new LinearLayout.LayoutParams(0, WRAP, 3));
-    }
-
-    private void divider(LinearLayout parent) {
-        View rule = new View(activity);
-        rule.setBackgroundColor(style.divider);
-        parent.addView(rule, new LinearLayout.LayoutParams(FULL, style.dp(1)));
     }
 
     private LinearLayout column() {

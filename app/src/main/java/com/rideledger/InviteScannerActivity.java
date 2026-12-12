@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 
 /** A camera-only screen. It returns the QR contents to the normal invitation flow. */
 @SuppressWarnings("deprecation")
-public final class InviteScannerActivity extends Activity implements SurfaceHolder.Callback {
+public final class InviteScannerActivity extends LedgerActivity implements SurfaceHolder.Callback {
     static final String EXTRA_INVITE = "com.rideledger.QR_INVITE";
     private static final String AIM = "将队友的小队二维码放入取景框";
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -48,7 +48,7 @@ public final class InviteScannerActivity extends Activity implements SurfaceHold
         LedgerStyle style = new LedgerStyle(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(style.page);
+        root.setBackground(style.pageBackdrop());
         root.addView(style.topBar("扫码加入", this::finish));
 
         previewFrame = new FrameLayout(this);

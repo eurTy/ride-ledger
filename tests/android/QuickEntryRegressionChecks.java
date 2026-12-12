@@ -97,6 +97,45 @@ final class QuickEntryRegressionChecks {
         }
     }
 
+    static void runKeyboard(Instrumentation instrumentation) throws Exception {
+        Context context = instrumentation.getTargetContext();
+        try (LedgerStore store = new LedgerStore(context)) {
+            LedgerStore.Trip trip = store.createTeam("输入回归", Arrays.asList("甲", "乙"));
+            context.getSharedPreferences("ui", 0).edit().putString("last_trip", trip.id)
+                    .putBoolean(MainActivity.STARTUP_PERMISSIONS_REQUESTED, true).commit();
+            Activity activity = instrumentation.startActivitySync(new Intent(context, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            try {
+                await(instrumentation, activity, root -> root.hasWindowFocus() && input(root, "货币") != null,
+                        "quick entry keyboard failed to start");
+                instrumentation.runOnMainSync(() -> {
+                    View root = activity.getWindow().getDecorView();
+                    View keys = find(root, view -> view instanceof LedgerKeyboard);
+                    require(keys != null, "missing keyboard");
+                    replaceWithKeys(keys, input(root, "货币"), "CNY", "USD");
+                    replaceWithKeys(keys, input(root, "支付金额"), "75.10", "384.75");
+                });
+                require(store.summary(trip.id).visible.isEmpty(), "typing created a ledger record");
+            } finally {
+                instrumentation.runOnMainSync(activity::finish);
+                instrumentation.waitForIdleSync();
+            }
+        }
+    }
+
+    private static void replaceWithKeys(View keys, EditText input, String initial, String expected) {
+        input.setText(initial);
+        require(input.requestFocus(), "could not focus " + initial);
+        input.selectAll();
+        for (int i = 0; i < expected.length(); i++) {
+            View key = button(keys, expected.substring(i, i + 1));
+            require(key != null && key.isShown() && key.performClick(), "missing key at " + i);
+            require(expected.substring(0, i + 1).contentEquals(input.getText()) &&
+                    input.getSelectionStart() == i + 1 && input.getSelectionEnd() == i + 1,
+                    "key replaced previous input at " + i + " in " + expected);
+        }
+    }
+
     static void runReceiptUndo(Instrumentation instrumentation) throws Exception {
         Context context = instrumentation.getTargetContext();
         try (LedgerStore store = new LedgerStore(context)) {
@@ -117,7 +156,7 @@ final class QuickEntryRegressionChecks {
                     receipts.replaceDraft(trip.id, initial);
                     input(root, "支付金额").setText("18.50");
                     input(root, "备注（可选）").setText(note);
-                    require(button(root, "保存这笔支出").performClick(), "could not save the attached receipt");
+                    require(button(root, "保存").performClick(), "could not save the attached receipt");
                 });
                 await(instrumentation, activity, root -> {
                     View undo = find(root, view -> matches(view, "撤销") && view.isShown());
@@ -139,7 +178,7 @@ final class QuickEntryRegressionChecks {
                                 && store.events(trip.id).stream().anyMatch(event -> "delete".equals(event.kind)),
                         "undo did not commit a deletion");
                 instrumentation.runOnMainSync(() -> require(button(activity.getWindow().getDecorView(),
-                        "保存这笔支出").performClick(), "could not save the recovered draft"));
+                        "保存").performClick(), "could not save the recovered draft"));
                 await(instrumentation, activity, root -> find(root, view -> matches(view, "撤销") && view.isShown()) != null,
                         "saving the recovered draft did not complete");
                 LedgerStore.Summary summary = store.summary(trip.id);
@@ -168,6 +207,9 @@ final class QuickEntryRegressionChecks {
     }
 
     private static EditText input(View root, String label) {
+        String accessibility = "备注（可选）".equals(label) ? "备注" : label;
+        View field = find(root, view -> view instanceof EditText && accessibility.equals(view.getContentDescription()));
+        if (field != null) return (EditText) field;
         View caption = find(root, view -> matches(view, label));
         return caption == null ? null : root.findViewById(caption.getLabelFor());
     }

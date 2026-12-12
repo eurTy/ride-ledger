@@ -289,6 +289,8 @@ public final class SyncTestInstrumentation extends Instrumentation {
                     QuickEntryRegressionChecks.runPaymentCurrencies(store(context())));
             check("mixed payment fields and original currency totals fit narrow and wide forms", () ->
                     QuickEntryRegressionChecks.runPaymentLayout(this));
+            check("keyboard replaces a selected currency or amount once, then advances the cursor", () ->
+                    QuickEntryRegressionChecks.runKeyboard(this));
             check("quick undo restores the original receipt and resaves one record", () ->
                     QuickEntryRegressionChecks.runReceiptUndo(this));
             check("custom split UI: payer, individual shares and settlement agree", () -> PeerUiChecks.runCustomSplit(this));
@@ -300,6 +302,7 @@ public final class SyncTestInstrumentation extends Instrumentation {
             check("travel report: typed categories, exact currency totals and original entry times", LedgerReportChecks::run);
             check("travel statistics UI: only confirmed expenses and revisions, direct card action", () -> PeerUiChecks.runTripStatistics(this));
             check("note history and categories: local shortcuts stay editable after reopening", () -> PeerUiChecks.runNoteHistory(this));
+            check("sync details: alternate probes preserve confirmed status without hiding real failures", PeerUiChecks::checkSyncDetailWarnings);
             check("review badge: verified channels, Wi-Fi failure falls back to Bluetooth on tap, and recent contact expires", () -> PeerUiChecks.runRosterRefresh(this));
             check("open team UI: organizer roster and validation are inline", () -> PeerUiChecks.runTeamSetup(this));
             check("open team UI: join details, connecting and delayed success are inline", () -> PeerUiChecks.runTeamJoin(this));

@@ -24,7 +24,7 @@ import java.util.List;
 
 /** Captures a JPEG in the app's private cache and returns to the receipt editor. */
 @SuppressWarnings("deprecation")
-public final class ReceiptCaptureActivity extends Activity implements SurfaceHolder.Callback {
+public final class ReceiptCaptureActivity extends LedgerActivity implements SurfaceHolder.Callback {
     static final String EXTRA_CAPTURE = "com.rideledger.RECEIPT_CAPTURE";
     private static final int MAX_CAPTURE_SIDE = 2800;
     private FrameLayout viewport;
@@ -47,7 +47,7 @@ public final class ReceiptCaptureActivity extends Activity implements SurfaceHol
         LedgerStyle style = new LedgerStyle(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(style.page);
+        root.setBackground(style.pageBackdrop());
         root.addView(style.topBar("拍摄小票", this::finish));
 
         viewport = new FrameLayout(this);

@@ -8,6 +8,7 @@ import android.os.LocaleList;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.Spanned;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -21,24 +22,43 @@ import java.util.Locale;
 final class FormInput {
     private FormInput() { }
 
-    static final class AmountField extends EditText {
+    /** The two custom pads use EditText's own key listener and filters, even with a physical keyboard. */
+    private abstract static class PadField extends EditText {
+        PadField(Context context) {
+            super(context);
+            setShowSoftInputOnFocus(false);
+        }
+
+        @Override public boolean onKeyPreIme(int code, KeyEvent event) {
+            // A late-starting system IME may otherwise consume and replay part of a rapid key sequence.
+            // Keep shortcuts, navigation, accessibility actions and note entry on the system path.
+            boolean digit = code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9;
+            boolean keypad = code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9;
+            boolean decimal = code == KeyEvent.KEYCODE_PERIOD || code == KeyEvent.KEYCODE_NUMPAD_DOT;
+            boolean letter = code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z;
+            if (event.hasNoModifiers() && (this instanceof AmountField ? digit || keypad || decimal : letter)) {
+                return dispatchKeyEvent(event);
+            }
+            return super.onKeyPreIme(code, event);
+        }
+    }
+
+    static final class AmountField extends PadField {
         AmountField(Context context) {
             super(context);
             setSingleLine(true);
             setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            setShowSoftInputOnFocus(false);
             setFontFeatureSettings("tnum");
         }
     }
 
-    static final class CurrencyField extends EditText {
+    static final class CurrencyField extends PadField {
         CurrencyField(Context context) {
             super(context);
             setSingleLine(true);
             setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
                     | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             setImeHintLocales(new LocaleList(Locale.US));
-            setShowSoftInputOnFocus(false);
             setFilters(new InputFilter[]{asciiLettersFilter(), new InputFilter.AllCaps(), new InputFilter.LengthFilter(3)});
         }
     }

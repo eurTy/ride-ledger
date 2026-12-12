@@ -1,0 +1,5 @@
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false">
+    <translate android:fromYDelta="85%" android:toYDelta="0%" android:duration="315"
+        android:interpolator="@interpolator/ledger_sheet_curve" />
+    <alpha android:fromAlpha="0.2" android:toAlpha="1" android:duration="140" />
+</set>
