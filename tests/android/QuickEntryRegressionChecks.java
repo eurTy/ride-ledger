@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -100,6 +101,8 @@ final class QuickEntryRegressionChecks {
 
     static void runKeyboard(Instrumentation instrumentation) throws Exception {
         Context context = instrumentation.getTargetContext();
+        require("com.rideledger.synctest".equals(context.getPackageName()), "keyboard test must be isolated");
+        String previousTrip = context.getSharedPreferences("ui", 0).getString("last_trip", null);
         try (LedgerStore store = new LedgerStore(context)) {
             LedgerStore.Trip trip = store.createTeam("输入回归", Arrays.asList("甲", "乙"));
             context.getSharedPreferences("ui", 0).edit().putString("last_trip", trip.id)
@@ -117,6 +120,7 @@ final class QuickEntryRegressionChecks {
                     require(keys != null, "missing keyboard");
                     replaceWithKeys(keys, input(root, "货币"), "CNY", "USD");
                     replaceWithKeys(keys, input(root, "支付金额"), "75.10", "384.75");
+                    checkCalculation(root, keys);
                     input(root, "支付金额").setText("123456789.50");
                 });
                 instrumentation.waitForIdleSync();
@@ -141,10 +145,87 @@ final class QuickEntryRegressionChecks {
                             "outside tap did not dismiss the pad and preserve the amount");
                 });
                 require(store.summary(trip.id).visible.isEmpty(), "typing created a ledger record");
+                instrumentation.runOnMainSync(() -> {
+                    View root = activity.getWindow().getDecorView();
+                    View keys = find(root, view -> view instanceof LedgerKeyboard);
+                    replaceWithKeys(keys, input(root, "支付金额"), "1", "36");
+                    tapKeys(keys, "+", "7", "1");
+                    require(button(root, "保存").performClick(), "save with active expression failed");
+                });
+                await(instrumentation, activity, root -> button(root, "撤销") != null,
+                        "live result was not saved");
+                require(store.summary(trip.id).visible.size() == 1 &&
+                        store.summary(trip.id).visible.get(0).data.getLong("amount") == 10700,
+                        "save used an operand instead of 107.00");
             } finally {
                 instrumentation.runOnMainSync(activity::finish);
                 instrumentation.waitForIdleSync();
+                // A standalone keyboard check must not seed the next suite's empty-ledger screen.
+                store.deleteTrip(trip.id);
+                context.getSharedPreferences("ui", 0).edit().putString("last_trip", previousTrip).commit();
             }
+        }
+    }
+
+    private static void checkCalculation(View root, View keys) {
+        EditText amount = input(root, "支付金额"), currency = input(root, "货币");
+        for (EditText field : new EditText[]{amount, currency}) {
+            require(!field.getShowSoftInputOnFocus() && !field.onCheckIsTextEditor() &&
+                    field.onCreateInputConnection(new EditorInfo()) == null, "pad field requested an IME");
+        }
+        require(input(root, "备注").onCheckIsTextEditor(), "note lost text input");
+        require(button(keys, "=") == null, "equals is still needed");
+        amount.setText("36");
+        tapKeys(keys, "+", "7", "1");
+        require("107".contentEquals(amount.getText()) && find(keys, v -> matches(v, "36 + 71")) != null,
+                "incorrect live result or operand history");
+        for (String value : new String[]{"43", "36", "36", "3", ""}) {
+            tapKeys(keys, "退格，长按清空");
+            require(value.contentEquals(amount.getText()), "addition backspace expected " + value);
+        }
+        tapKeys(keys, "1", "0", "+", "2", "-", "3", ".", "5");
+        require("8.5".contentEquals(amount.getText()), "multi-step decimal result");
+        tapKeys(keys, "退格，长按清空", "退格，长按清空", "退格，长按清空", "退格，长按清空", "退格，长按清空");
+        require("10".contentEquals(amount.getText()) && find(keys, v -> matches(v, "10 +")) != null,
+                "could not undo past a minus sign into the preceding operand");
+        tapKeys(keys, "-", "1", "2");
+        require("-2".contentEquals(amount.getText()), "negative result silently became a positive amount");
+        tapKeys(keys, "+", "3");
+        require("1".contentEquals(amount.getText()), "cannot correct a negative subtotal");
+        View backspace = find(keys, v -> v.isShown() && "退格，长按清空".equals(v.getContentDescription()));
+        require(backspace != null && backspace.performLongClick() && amount.length() == 0,
+                "clear left a pending expression");
+        tapKeys(keys, "0", ".", "1", "+", ".", "2", ".", "0");
+        require("0.3".contentEquals(amount.getText()), "decimal precision or duplicate decimal");
+        tapKeys(keys, "下一项");
+        require(currency.hasFocus() && "0.3".contentEquals(amount.getText()), "next lost total");
+        tapKeys(keys, "下一项");
+        require(input(root, "备注").hasFocus() && !keys.isShown(), "currency Next did not leave the custom pad");
+        require(amount.requestFocus(), "amount did not regain focus");
+        amount.setSelection(amount.length());
+        tapKeys(keys, "退格，长按清空", "退格，长按清空");
+        require("0.1".contentEquals(amount.getText()), "reopening lost the editable expression");
+        amount.setText("88");
+        amount.setSelection(amount.length());
+        tapKeys(keys, "1");
+        require("881".contentEquals(amount.getText()), "external text replacement restored stale math");
+        tapKeys(keys, "+", "2", "00", "000");
+        require("200881".contentEquals(amount.getText()), "zero shortcuts changed the wrong operand");
+        amount.selectAll();
+        tapKeys(keys, "4");
+        require("4".contentEquals(amount.getText()), "select-all did not replace a live total");
+        amount.setText("999999999999999999");
+        tapKeys(keys, "+", "1");
+        require("999999999999999999".contentEquals(amount.getText()), "result overflowed the input limit");
+        tapKeys(keys, "退格，长按清空", "退格，长按清空");
+        require("99999999999999999".contentEquals(amount.getText()), "overflow broke backspace");
+    }
+
+    private static void tapKeys(View keys, String... labels) {
+        for (String label : labels) {
+            View key = find(keys, view -> view.isShown() && view.isClickable() &&
+                    (matches(view, label) || label.equals(view.getContentDescription())));
+            require(key != null && key.performClick(), "missing keyboard action " + label);
         }
     }
 

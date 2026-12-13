@@ -17,10 +17,12 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 
 import java.util.Locale;
+import java.util.function.Consumer;
 
 final class FormInput {
     private FormInput() { }
@@ -79,7 +81,12 @@ final class FormInput {
         PadField(Context context) {
             super(context);
             setShowSoftInputOnFocus(false);
+            if (Build.VERSION.SDK_INT >= 33) setAutoHandwritingEnabled(false);
         }
+
+        // Keep selection, copy/paste and hardware keys, but never open an IME session for a pad.
+        @Override public boolean onCheckIsTextEditor() { return false; }
+        @Override public InputConnection onCreateInputConnection(EditorInfo outAttrs) { return null; }
 
         @Override public boolean onKeyPreIme(int code, KeyEvent event) {
             // A late-starting system IME may otherwise consume and replay part of a rapid key sequence.
@@ -96,11 +103,73 @@ final class FormInput {
     }
 
     static final class AmountField extends PadField {
+        private AmountExpression calculation;
+        private Consumer<String> preview;
+
         AmountField(Context context) {
             super(context);
             setSingleLine(true);
-            setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            // A negative subtotal must remain visibly negative until corrected. Money still validates saves.
+            setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    | InputType.TYPE_NUMBER_FLAG_SIGNED);
             setFontFeatureSettings("tnum");
+        }
+
+        void setPreview(Consumer<String> listener) {
+            preview = listener;
+            refreshPreview();
+        }
+
+        private void refreshPreview() {
+            if (preview != null) preview.accept(calculation == null ? "快捷算式" : calculation.preview());
+        }
+
+        @Override protected void onTextChanged(CharSequence text, int start, int before, int count) {
+            super.onTextChanged(text, start, before, count);
+            // Pasting, clearing or replacing the amount starts a new calculation.
+            if (calculation != null) {
+                calculation = null;
+                refreshPreview();
+            }
+        }
+
+        /** Returns false for ordinary text edits, including editing a selection in the total. */
+        boolean editCalculation(String key) {
+            boolean operator = "+".equals(key) || "-".equals(key);
+            if (!operator && (calculation == null || getSelectionStart() != length()
+                    || getSelectionEnd() != length())) return false;
+            AmountExpression next;
+            try {
+                if (operator) {
+                    next = calculation == null ? AmountExpression.start(getText().toString(), key.charAt(0))
+                            : calculation.operator(key.charAt(0));
+                } else {
+                    next = "⌫".equals(key) ? calculation.backspace() : calculation.append(key);
+                }
+            } catch (IllegalArgumentException invalid) {
+                LedgerStyle.hapticReject(this);
+                return true;
+            }
+            // Only the numeric total reaches watchers, drafts and save actions, even while typing.
+            calculation = null;
+            if (!next.result.contentEquals(getText())) getText().replace(0, length(), next.result);
+            setSelection(length());
+            if (next.hasOperator() && next.result.contentEquals(getText())) calculation = next;
+            refreshPreview();
+            LedgerStyle.hapticTick(this);
+            return true;
+        }
+
+        @Override public boolean onKeyDown(int code, KeyEvent event) {
+            if (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_SHIFT_ON)) {
+                int c = event.getUnicodeChar();
+                if (code == KeyEvent.KEYCODE_DEL && event.hasNoModifiers()) {
+                    if (editCalculation("⌫")) return true;
+                } else if (c == '+' || c == '-' || c == '.' || c >= '0' && c <= '9') {
+                    if (editCalculation(String.valueOf((char) c))) return true;
+                }
+            }
+            return super.onKeyDown(code, event);
         }
     }
 
@@ -137,12 +206,14 @@ final class FormInput {
 
     static void hideSystemKeyboard(View view) {
         if (view == null) return;
+        if (view instanceof PadField && Build.VERSION.SDK_INT >= 30 && view.getWindowInsetsController() != null)
+            view.getWindowInsetsController().hide(WindowInsets.Type.ime());
         InputMethodManager manager = view.getContext().getSystemService(InputMethodManager.class);
         if (manager != null) manager.hideSoftInputFromWindow(view.getWindowToken(), 0);
     }
 
     static void showSystemKeyboard(View view) {
-        if (view == null) return;
+        if (view == null || view instanceof PadField) return;
         InputMethodManager manager = view.getContext().getSystemService(InputMethodManager.class);
         if (manager != null) manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
     }
@@ -158,7 +229,9 @@ final class FormInput {
                 Rect bounds = new Rect();
                 target.getDrawingRect(bounds);
                 target.requestRectangleOnScreen(bounds, true);
-                if (target.getShowSoftInputOnFocus()) showSystemKeyboard(target);
+                // The custom pad can advance to a note without opening a second keyboard.
+                // A direct tap on the note still requests the normal text IME.
+                if (!(field instanceof PadField) && target.getShowSoftInputOnFocus()) showSystemKeyboard(target);
             });
             return true;
         });

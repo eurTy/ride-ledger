@@ -57,6 +57,8 @@ public final class SyncTestInstrumentation extends Instrumentation {
                 check("journal cursor survives process death after commit before receipt", () ->
                         TeamChecks.crashCursor(getTargetContext(), arguments.getString("runId"),
                                 "prepare".equals(arguments.getString("journalCrash"))));
+            } else if (arguments.containsKey("keyboard")) {
+                checkKeyboard();
             } else if (arguments.containsKey("settlementShare")) {
                 check("settlement share exports a PNG through a read-only URI", () -> SettlementShareChecks.run(getTargetContext()));
             } else if (arguments.containsKey("bleRecovery")) {
@@ -80,6 +82,11 @@ public final class SyncTestInstrumentation extends Instrumentation {
         try { result.putString("report", new JSONObject().put("passed", passed).put("failed", failed).toString()); }
         catch (Exception error) { result.putString("report", "{\"failed\":[\"report generation failed\"]}"); }
         finish(failed.length() == 0 ? Activity.RESULT_OK : Activity.RESULT_CANCELED, result);
+    }
+
+    private void checkKeyboard() {
+        check("keyboard: live totals, expression backspace, text replacement, IME isolation and direct save",
+                () -> QuickEntryRegressionChecks.runKeyboard(this));
     }
 
     private void check(String name, Check action) {
@@ -289,8 +296,7 @@ public final class SyncTestInstrumentation extends Instrumentation {
                     QuickEntryRegressionChecks.runPaymentCurrencies(store(context())));
             check("mixed payment fields and original currency totals fit narrow and wide forms", () ->
                     QuickEntryRegressionChecks.runPaymentLayout(this));
-            check("keyboard replaces a selected currency or amount once, then advances the cursor", () ->
-                    QuickEntryRegressionChecks.runKeyboard(this));
+            checkKeyboard();
             check("quick undo restores the original receipt and resaves one record", () ->
                     QuickEntryRegressionChecks.runReceiptUndo(this));
             check("custom split UI: payer, individual shares and settlement agree", () -> PeerUiChecks.runCustomSplit(this));
