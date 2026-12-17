@@ -51,7 +51,7 @@ jobs:
           apk="downloads/$version.apk"
           tools="$ANDROID_HOME/build-tools/36.1.0"
           "$tools/apksigner" verify --print-certs "$apk" > signer.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: d436c22e2346a3bca03f64e9296317c4f4e468c0ab46b8dd0799c7746ab28ac4' signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 742774f769586c797f7ff007014c511312b2b85b0596addcba04c00bf0022a91' signer.txt
           identity() {
             "$tools/aapt2" dump badging "$1" | awk '/^package: / {print $2, $3, $4}'
           }
