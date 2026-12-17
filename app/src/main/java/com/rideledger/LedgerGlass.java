@@ -23,14 +23,18 @@ final class LedgerGlass extends Drawable {
     private float curve;
 
     LedgerGlass(Context context, int radiusPx, boolean action) {
+        this(context, radiusPx, action, false);
+    }
+
+    LedgerGlass(Context context, int radiusPx, boolean action, boolean highlighted) {
         radius = radiusPx;
         start = context.getColor(action ? R.color.ledger_glass_action : R.color.ledger_glass);
         end = context.getColor(action ? R.color.ledger_glass_action_end : R.color.ledger_glass_end);
-        int edge = context.getColor(R.color.ledger_glass_edge);
-        int side = context.getColor(R.color.ledger_glass_rim);
-        int glint = context.getColor(R.color.ledger_glass_glint);
-        reflection = new int[]{edge, side, action ? edge : glint};
-        thickness = Math.max(1f, context.getResources().getDisplayMetrics().density * (action ? 1f : .8f));
+        int edge = context.getColor(highlighted ? R.color.ledger_active_rim : R.color.ledger_glass_edge);
+        int side = context.getColor(highlighted ? R.color.ledger_active_rim : R.color.ledger_glass_rim);
+        int glint = context.getColor(highlighted ? R.color.ledger_active_rim : R.color.ledger_glass_glint);
+        reflection = new int[]{edge, side, action || highlighted ? edge : glint};
+        thickness = Math.max(1f, context.getResources().getDisplayMetrics().density * (action || highlighted ? 1.1f : .8f));
         rim.setStyle(Paint.Style.STROKE);
         rim.setStrokeWidth(thickness);
     }

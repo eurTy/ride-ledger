@@ -105,6 +105,7 @@ final class FormInput {
     static final class AmountField extends PadField {
         private AmountExpression calculation;
         private Consumer<String> preview;
+        private Consumer<String> inlinePreview;
 
         AmountField(Context context) {
             super(context);
@@ -120,8 +121,14 @@ final class FormInput {
             refreshPreview();
         }
 
+        void setInlinePreview(Consumer<String> listener) {
+            inlinePreview = listener;
+            refreshPreview();
+        }
+
         private void refreshPreview() {
             if (preview != null) preview.accept(calculation == null ? "快捷算式" : calculation.preview());
+            if (inlinePreview != null) inlinePreview.accept(calculation == null ? "" : calculation.preview() + " =");
         }
 
         @Override protected void onTextChanged(CharSequence text, int start, int before, int count) {

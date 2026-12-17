@@ -34,6 +34,10 @@ final class CashCurrencyStrip extends HorizontalScrollView {
         setHorizontalScrollBarEnabled(false);
         setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
         if (Build.VERSION.SDK_INT >= 29) setEdgeEffectColor(style.muted);
+        if (codes.size() > MAX_VISIBLE) {
+            setHorizontalFadingEdgeEnabled(true);
+            setFadingEdgeLength(style.dp(24));
+        }
         setClipToOutline(true);
         track = style.choiceTrack();
         android.graphics.drawable.Drawable pill = track.getBackground();
@@ -72,6 +76,22 @@ final class CashCurrencyStrip extends HorizontalScrollView {
         }
         minWidth = minimum;
         track.select(0);
+    }
+
+    void selectCode(String code) {
+        for (int i = 0; i < track.getChildCount(); i++) {
+            TextView tab = (TextView) track.getChildAt(i);
+            if (code.equals(tab.getText().toString())) {
+                int index = i;
+                tab.performClick();
+                post(() -> {
+                    int target = Math.max(0, Math.round((index - slots / 2f + 0.5f) * slotWidth));
+                    if (ValueAnimator.areAnimatorsEnabled()) smoothScrollTo(target, 0);
+                    else scrollTo(target, 0);
+                });
+                return;
+            }
+        }
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {

@@ -14,6 +14,7 @@ final class SelectionTrack extends LinearLayout {
     private float position;
     private ValueAnimator motion;
     private boolean fitLabels;
+    private int underlineHeight, underlineInset;
 
     SelectionTrack(Context context, Drawable highlight) {
         super(context);
@@ -24,6 +25,11 @@ final class SelectionTrack extends LinearLayout {
 
     void fitLabels() {
         fitLabels = true;
+    }
+
+    void underline(int heightPx, int insetPx) {
+        underlineHeight = heightPx;
+        underlineInset = insetPx;
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -87,7 +93,17 @@ final class SelectionTrack extends LinearLayout {
                 top = Math.round(a.getTop() + fraction * (b.getTop() - a.getTop()));
                 bottom = Math.round(a.getBottom() + fraction * (b.getBottom() - a.getBottom()));
             }
-            highlight.setBounds(left, top, right, bottom);
+            if (underlineHeight > 0 && getOrientation() == HORIZONTAL) {
+                int barLeft = left + underlineInset;
+                int barRight = right - underlineInset;
+                if (barRight <= barLeft) {
+                    barLeft = left;
+                    barRight = right;
+                }
+                highlight.setBounds(barLeft, bottom - underlineHeight, barRight, bottom);
+            } else {
+                highlight.setBounds(left, top, right, bottom);
+            }
             highlight.draw(canvas);
         }
         super.dispatchDraw(canvas);

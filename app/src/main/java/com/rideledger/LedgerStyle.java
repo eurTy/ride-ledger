@@ -159,6 +159,12 @@ final class LedgerStyle {
         return track;
     }
 
+    SelectionTrack underlineTrack() {
+        SelectionTrack track = new SelectionTrack(context, rounded(primary, 0, 2));
+        track.underline(dp(2), dp(10));
+        return track;
+    }
+
     // Keep the static ambient lights in the display list, without sampling the page on scroll.
     Drawable pageBackdrop() {
         GradientDrawable wash = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{page, pageGlow});
@@ -181,7 +187,11 @@ final class LedgerStyle {
     }
 
     void panel(View view, int radius) {
-        view.setBackground(glass(radius));
+        panel(view, radius, false);
+    }
+
+    void panel(View view, int radius, boolean highlighted) {
+        view.setBackground(new LedgerGlass(context, dp(radius), false, highlighted));
         lift(view, night ? 8 : 7);
     }
 
@@ -474,16 +484,124 @@ final class LedgerStyle {
         return row;
     }
 
-    // Keep each currency with its number and let a wide pair flow onto separate lines.
     void spendingTotals(LinearLayout parent, String[] amounts) {
-        for (int i = 0; i < amounts.length; i += 2) {
-            TextView first = totalAmount(amounts[i], i == 0);
-            View row = i + 1 < amounts.length ?
-                    fittingRow(first, totalAmount(amounts[i + 1], false), Gravity.START) : first;
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-            params.topMargin = dp(i == 0 ? 7 : 5);
-            parent.addView(row, params);
+        spendingTotals(parent, amounts, "");
+    }
+
+    void spendingTotals(LinearLayout parent, String[] amounts, String preferredCurrency) {
+        if (amounts.length == 0) return;
+        String[] ordered = reorderPreferred(amounts, preferredCurrency);
+        TextView hero = totalAmount(ordered[0], true);
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(-1, -2);
+        heroParams.topMargin = dp(4);
+        if (ordered.length > 1) heroParams.bottomMargin = dp(8);
+        parent.addView(hero, heroParams);
+        if (ordered.length == 1) return;
+
+        divider(parent);
+        LinearLayout extra = ordered.length > 5 ? new LinearLayout(context) : null;
+        if (extra != null) {
+            extra.setOrientation(LinearLayout.VERTICAL);
+            extra.setVisibility(View.GONE);
         }
+        int colGap = dp(20);
+        int rowGap = dp(4);
+        for (int i = 1; i < ordered.length; i += 2) {
+            LinearLayout pair = new LinearLayout(context);
+            pair.setOrientation(LinearLayout.HORIZONTAL);
+            pair.setBaselineAligned(false);
+            View first = secondaryTotalTile(ordered[i]);
+            LinearLayout.LayoutParams firstParams = new LinearLayout.LayoutParams(0, -1, 1);
+            firstParams.setMarginEnd(colGap / 2);
+            pair.addView(first, firstParams);
+
+            View second = i + 1 < ordered.length ? secondaryTotalTile(ordered[i + 1]) : new View(context);
+            LinearLayout.LayoutParams secondParams = new LinearLayout.LayoutParams(0, -1, 1);
+            secondParams.setMarginStart(colGap / 2);
+            pair.addView(second, secondParams);
+
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+            rowParams.topMargin = i == 1 ? dp(8) : rowGap;
+            if (i >= 5 && extra != null) {
+                rowParams.topMargin = rowGap;
+                extra.addView(pair, rowParams);
+            } else {
+                parent.addView(pair, rowParams);
+            }
+        }
+        if (extra != null) {
+            parent.addView(extra, new LinearLayout.LayoutParams(-1, -2));
+            int hiddenCount = ordered.length - 5;
+            String collapsedLabel = "展开其余 " + hiddenCount + " 种货币 ▾";
+            String expandedLabel = "收起其余货币 ▴";
+            TextView toggle = text(collapsedLabel, 12, muted);
+            toggle.setTypeface(MEDIUM);
+            toggle.setIncludeFontPadding(false);
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setMinHeight(dp(44));
+            toggle.setPadding(dp(12), dp(8), dp(12), dp(8));
+            toggle.setBackground(ripple(null, PILL_RADIUS));
+            toggle.setFocusable(true);
+            pressFeedback(toggle);
+            toggle.setOnClickListener(v -> {
+                hapticTick(v);
+                boolean expand = extra.getVisibility() != View.VISIBLE;
+                extra.setVisibility(expand ? View.VISIBLE : View.GONE);
+                toggle.setText(expand ? expandedLabel : collapsedLabel);
+            });
+            LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(-2, -2);
+            toggleParams.gravity = Gravity.CENTER_HORIZONTAL;
+            toggleParams.topMargin = dp(4);
+            parent.addView(toggle, toggleParams);
+        }
+    }
+
+    private static String[] reorderPreferred(String[] amounts, String preferredCurrency) {
+        if (preferredCurrency == null || preferredCurrency.isEmpty() || amounts.length <= 1) return amounts;
+        String suffix = " " + preferredCurrency;
+        int match = -1;
+        for (int i = 0; i < amounts.length; i++) {
+            if (amounts[i].endsWith(suffix)) {
+                match = i;
+                break;
+            }
+        }
+        if (match <= 0) return amounts;
+        String[] reordered = new String[amounts.length];
+        reordered[0] = amounts[match];
+        int out = 1;
+        for (int i = 0; i < amounts.length; i++) {
+            if (i != match) reordered[out++] = amounts[i];
+        }
+        return reordered;
+    }
+
+    private LinearLayout secondaryTotalTile(String raw) {
+        String grouped = raw.replaceAll("(?<=\\d)(?=(?:\\d{3})+(?:\\.| ))", ",");
+        int split = grouped.lastIndexOf(' ');
+        String number = split > 0 ? grouped.substring(0, split) : grouped;
+        String code = split > 0 ? grouped.substring(split + 1) : "";
+        LinearLayout tile = new LinearLayout(context);
+        tile.setOrientation(LinearLayout.HORIZONTAL);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setBaselineAligned(false);
+        tile.setPadding(0, dp(3), 0, dp(3));
+        TextView codeView = text(code, 12, muted);
+        codeView.setTypeface(MEDIUM);
+        codeView.setIncludeFontPadding(false);
+        codeView.setSingleLine(true);
+        tile.addView(codeView, new LinearLayout.LayoutParams(-2, -2));
+        TextView valueView = text(styledDecimal(number, .88f), 14, title);
+        valueView.setTypeface(MEDIUM);
+        valueView.setFontFeatureSettings("tnum");
+        valueView.setGravity(Gravity.END);
+        valueView.setSingleLine(true);
+        valueView.setIncludeFontPadding(false);
+        valueView.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        LinearLayout.LayoutParams valParams = new LinearLayout.LayoutParams(0, -2, 1);
+        valParams.setMarginStart(dp(6));
+        tile.addView(valueView, valParams);
+        return tile;
     }
 
     private TextView totalAmount(String amount, boolean first) {

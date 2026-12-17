@@ -33,6 +33,8 @@ final class QuickEntryPanel extends LinearLayout {
     private LedgerStore.Trip trip;
     private final FrameLayout amountArea;
     private final LinearLayout entryCard, cashCard, amountRow, amountBox, currencyBox;
+    private final TextView exprEcho;
+    private final View amountRule;
     private final PaymentTotalsView mixedTotals;
     private final LinearLayout paymentControl, payerRow, cashActions, categoryChips;
     private final SelectionTrack splitTrack;
@@ -84,6 +86,14 @@ final class QuickEntryPanel extends LinearLayout {
         amountRow.setGravity(Gravity.CENTER_VERTICAL);
         amountBox = new LinearLayout(activity);
         amountBox.setOrientation(LinearLayout.VERTICAL);
+        exprEcho = style.text("", LedgerStyle.CAPTION, style.muted);
+        exprEcho.setFontFeatureSettings("tnum");
+        exprEcho.setSingleLine(true);
+        exprEcho.setEllipsize(TextUtils.TruncateAt.START);
+        exprEcho.setIncludeFontPadding(false);
+        exprEcho.setPaddingRelative(0, 0, 0, dp(2));
+        exprEcho.setVisibility(GONE);
+        amountBox.addView(exprEcho, new LayoutParams(-1, -2));
         amount = forms.compactAmount(amountBox, "支付金额", "0.00", LedgerStyle.CAPTION);
         captionFor(amountBox, amount).setVisibility(GONE);
         amount.setContentDescription("支付金额");
@@ -95,6 +105,21 @@ final class QuickEntryPanel extends LinearLayout {
         amount.setIncludeFontPadding(false);
         amount.setBackground(null);
         amount.setPaddingRelative(0, dp(1), 0, dp(4));
+        amountRule = new View(activity);
+        amountRule.setBackgroundColor(style.fieldLine);
+        amountBox.addView(amountRule, new LayoutParams(-1, dp(1)));
+        if (amount instanceof FormInput.AmountField) {
+            ((FormInput.AmountField) amount).setInlinePreview(expr -> {
+                exprEcho.setText(expr);
+                exprEcho.setVisibility(expr.isEmpty() ? GONE : VISIBLE);
+            });
+            amount.setOnFocusChangeListener((v, hasFocus) -> {
+                amountRule.setBackgroundColor(hasFocus ? style.primary : style.fieldLine);
+                LayoutParams ruleParams = (LayoutParams) amountRule.getLayoutParams();
+                ruleParams.height = dp(hasFocus ? 2 : 1);
+                amountRule.setLayoutParams(ruleParams);
+            });
+        }
         currencyBox = forms.addAmountColumns(amountRow, amountBox);
         defaultCurrency = currencyHistory.quickDefault(trip.id);
         currencyInput = forms.quickCurrencyField(currencyBox, trip.id, defaultCurrency);
@@ -269,11 +294,10 @@ final class QuickEntryPanel extends LinearLayout {
                 chip.setCompoundDrawablePadding(dp(5));
                 chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(style.ink));
             }
-            GradientDrawable selected = style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS);
-            selected.setStroke(dp(1), style.ink);
+            GradientDrawable selected = style.rounded(style.primary, 0, LedgerStyle.PILL_RADIUS);
             android.graphics.drawable.StateListDrawable faces = new android.graphics.drawable.StateListDrawable();
             faces.addState(new int[]{android.R.attr.state_selected}, selected);
-            faces.addState(new int[0], style.rounded(style.soft, 0, LedgerStyle.PILL_RADIUS));
+            faces.addState(new int[0], style.rounded(style.soft, style.stroke, LedgerStyle.PILL_RADIUS));
             chip.setBackground(new android.graphics.drawable.InsetDrawable(
                     style.ripple(faces, LedgerStyle.PILL_RADIUS), 0, dp(4), 0, dp(4)));
             chip.setPadding(dp(11), dp(4), dp(11), dp(4));
@@ -384,10 +408,13 @@ final class QuickEntryPanel extends LinearLayout {
         cashActions = new LinearLayout(activity);
         cashActions.setBaselineAligned(false);
         cashCard.addView(cashActions, fullWidth(0));
-        addCashAction(LedgerReview.CASH_LABEL, R.drawable.ic_ledger_cash_in, latestTrip, forms::moneyIn);
+        addCashAction(LedgerReview.CASH_LABEL, R.drawable.ic_ledger_cash_in,
+                R.color.ledger_cash_in_bg, R.color.ledger_cash_in_fg, latestTrip, forms::moneyIn);
         if (trip.people() > 1)
-            addCashAction("成员还款", R.drawable.ic_ledger_cash_repayment, latestTrip, forms::transfer);
-        addCashAction("换汇", R.drawable.ic_ledger_cash_exchange, latestTrip, forms::exchange);
+            addCashAction("成员还款", R.drawable.ic_ledger_cash_repayment,
+                    R.color.ledger_cash_repay_bg, R.color.ledger_cash_repay_fg, latestTrip, forms::transfer);
+        addCashAction("换汇", R.drawable.ic_ledger_cash_exchange,
+                R.color.ledger_cash_exchange_bg, R.color.ledger_cash_exchange_fg, latestTrip, forms::exchange);
         applyPresentation();
         amount.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
@@ -417,22 +444,22 @@ final class QuickEntryPanel extends LinearLayout {
 
     private void applyPresentation() {
         int hPad = dp(viewportWidth > 0 && viewportWidth < dp(326) ? 12 : LedgerStyle.PAGE_INSET);
-        int entryVPad = dp(between(9, 26) + tallGap);
+        int entryVPad = dp(between(9, 20) + tallGap / 2);
         entryCard.setPadding(hPad, entryVPad, hPad, entryVPad);
-        cashCard.setPadding(hPad, dp(between(8, 20) + tallGap), hPad, dp(between(6, 20) + tallGap));
-        space(entryCard, 0, between(8, 20) + tallGap);
-        space(amountArea, 0, between(4, 18));
-        space(payerRow, 0, between(2, 16));
-        space(paymentControl, 0, between(8, 25));
-        space((View) attachment.getParent(), 0, between(2, 12));
-        space(categoryScroll, 0, between(6, 22) + tallGap);
+        cashCard.setPadding(hPad, dp(between(8, 18) + tallGap / 2), hPad, dp(between(6, 18) + tallGap / 2));
+        space(entryCard, 0, between(8, 16) + tallGap / 2);
+        space(amountArea, 0, between(4, 14));
+        space(payerRow, 0, between(2, 12));
+        space(paymentControl, 0, between(8, 18));
+        space((View) attachment.getParent(), 0, between(2, 10));
+        space(categoryScroll, 0, between(6, 16) + tallGap / 2);
         space(save, 0, 0);
-        space(cashCaption, 0, between(2, 14));
+        space(cashCaption, 0, between(2, 12));
         space(amount, 0, 0);
         space(currencyInput.row, 0, 0);
         paymentCaption.setTextSize(between(14, LedgerStyle.ENTRY_LABEL));
         cashCaption.setTextSize(between(15, 18));
-        int amountPad = dp(between(2, 16) + tallGap);
+        int amountPad = dp(between(2, 12) + tallGap / 2);
         amountArea.setPaddingRelative(0, amountPad, 0, amountPad);
         amount.setTextSize(between(40, LedgerStyle.ENTRY_AMOUNT));
         preferredAmountSize = amount.getTextSize();
@@ -522,9 +549,9 @@ final class QuickEntryPanel extends LinearLayout {
         control.setLayoutParams(params);
     }
 
-    private void addCashAction(String label, int icon,
+    private void addCashAction(String label, int icon, int badgeBg, int badgeFg,
                                Supplier<LedgerStore.Trip> latestTrip, Consumer<LedgerStore.Trip> openForm) {
-        CashAction action = new CashAction(label, icon, () -> {
+        CashAction action = new CashAction(label, icon, badgeBg, badgeFg, () -> {
             LedgerStore.Trip current = latestTrip.get();
             if (current != null) openForm.accept(current);
         });
@@ -535,9 +562,10 @@ final class QuickEntryPanel extends LinearLayout {
 
     private final class CashAction extends LinearLayout {
         private final TextView label;
+        private final FrameLayout badge;
         private final ImageView icon;
 
-        CashAction(String title, int glyph, Runnable open) {
+        CashAction(String title, int glyph, int badgeBg, int badgeFg, Runnable open) {
             super(QuickEntryPanel.this.getContext());
             setOrientation(VERTICAL);
             setGravity(Gravity.CENTER);
@@ -548,12 +576,16 @@ final class QuickEntryPanel extends LinearLayout {
             setFocusable(true);
             setOnClickListener(view -> open.run());
 
+            badge = new FrameLayout(getContext());
+            badge.setBackground(style.rounded(getContext().getColor(badgeBg), 0, 12));
+            badge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             icon = new ImageView(getContext());
             icon.setImageResource(glyph);
-            icon.setColorFilter(getContext().getColor(R.color.ledger_tool_icon));
+            icon.setColorFilter(getContext().getColor(badgeFg));
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            addView(icon, new LayoutParams(dp(24), dp(24)));
+            badge.addView(icon, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+            addView(badge, new LayoutParams(dp(36), dp(36)));
 
             label = style.text(title, LedgerStyle.BODY, style.title);
             label.setTypeface(LedgerStyle.MEDIUM);
@@ -565,9 +597,13 @@ final class QuickEntryPanel extends LinearLayout {
 
         void fit() {
             setMinimumHeight(dp(between(56, 88)));
-            resizeIcon(icon, between(21, 27));
+            resizeIcon(badge, between(32, 38));
+            int glyphSize = dp(between(18, 21));
+            FrameLayout.LayoutParams iconParams = (FrameLayout.LayoutParams) icon.getLayoutParams();
+            iconParams.width = iconParams.height = glyphSize;
+            icon.setLayoutParams(iconParams);
             label.setTextSize(between(13, 15));
-            label.setPadding(0, dp(between(4, 6)), 0, 0);
+            label.setPadding(0, dp(between(5, 7)), 0, 0);
         }
 
         int minimumColumnWidth() {
@@ -591,7 +627,12 @@ final class QuickEntryPanel extends LinearLayout {
         ExpenseCategory current = note.category();
         for (int i = 0; i < categoryChips.getChildCount(); i++) {
             TextView chip = (TextView) categoryChips.getChildAt(i);
-            chip.setSelected(chip.getTag() == current);
+            boolean active = chip.getTag() == current;
+            chip.setSelected(active);
+            int color = active ? style.onPrimary : style.ink;
+            chip.setTextColor(color);
+            chip.setTypeface(active ? android.graphics.Typeface.DEFAULT_BOLD : LedgerStyle.MEDIUM);
+            chip.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
         }
     }
 

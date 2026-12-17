@@ -34,6 +34,17 @@
     <color name="ledger_danger">#B94450</color>
     <color name="ledger_warning">#475569</color>
     <color name="ledger_pending_dot">#BA772B</color>
+    <color name="ledger_pending_pill">#1FBA772B</color>
+    <color name="ledger_pending_stroke">#4DBA772B</color>
+    <color name="ledger_sync_ok">#1E8A68</color>
+    <color name="ledger_cash_in_bg">#1D1F8A65</color>
+    <color name="ledger_cash_in_fg">#1B7253</color>
+    <color name="ledger_cash_repay_bg">#1D2F6FD6</color>
+    <color name="ledger_cash_repay_fg">#275CAD</color>
+    <color name="ledger_cash_exchange_bg">#1FD48216</color>
+    <color name="ledger_cash_exchange_fg">#A86210</color>
+    <color name="ledger_active_rim">#440F172A</color>
+    <color name="ledger_tile_fill">#09334155</color>
     <color name="ledger_pressed">#170F172A</color>
     <color name="ledger_photo_backdrop">#090B0E</color>
 </resources>

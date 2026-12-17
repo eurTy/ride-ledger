@@ -77,6 +77,11 @@ final class ReviewPanel extends ListView {
     private ValueAnimator pullReset;
     ReviewPanel(Context context, String tripName, LedgerReview model, String initialFilter,
                 long confirmedThrough, boolean editable, Actions actions) {
+        this(context, tripName, model, initialFilter, confirmedThrough, editable, "", actions);
+    }
+
+    ReviewPanel(Context context, String tripName, LedgerReview model, String initialFilter,
+                long confirmedThrough, boolean editable, String preferredCurrency, Actions actions) {
         super(context);
         style = new LedgerStyle(context);
         this.model = model;
@@ -97,7 +102,7 @@ final class ReviewPanel extends ListView {
         pullIndicator.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         header.addView(pullIndicator, new LinearLayout.LayoutParams(-1, 0));
         LinearLayout ending = column();
-        ending.setPadding(0, 0, 0, dp(30));
+        ending.setPadding(0, 0, 0, dp(44));
         ending.setClipChildren(false);
         connection = new ConnectionBadge(context, actions::reconnect, actions::showConnectionDetails);
         int availableWidth = style.windowWidth() - 2 * inset;
@@ -105,24 +110,39 @@ final class ReviewPanel extends ListView {
         header.addView(style.tripTitleRow(tripName, connection),
                 new LinearLayout.LayoutParams(-1, -2));
         if (model.incomplete) text(header, "部分记录超出金额范围，合计不完整。", LedgerStyle.LABEL, style.warning);
-        LinearLayout spending = style.sectionCard(header, "总支出", null);
+        TextView summaryMeta = null;
         if (model.hasSpending) {
-            style.spendingTotals(spending, model.spending.split("、"));
-            TextView summaryMeta = style.text(model.records.size() + " 笔记录"
+            summaryMeta = style.text(model.records.size() + " 笔"
                     + (model.settlement.isEmpty() ? " · 已结清" : " · " + model.settlement.size() + " 笔待结算"),
-                    LedgerStyle.CAPTION, style.muted);
-            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(-1, -2);
-            metaParams.topMargin = dp(8);
-            spending.addView(summaryMeta, metaParams);
+                    12, style.muted);
+            summaryMeta.setTypeface(LedgerStyle.MEDIUM);
+            summaryMeta.setIncludeFontPadding(false);
+        }
+        LinearLayout spending = style.sectionCard(header, "总支出", summaryMeta);
+        if (model.hasSpending) {
+            style.spendingTotals(spending, model.spending.split("、"), preferredCurrency);
         } else {
             TextView total = style.text(model.spending, LedgerStyle.BODY, style.muted);
             total.setPadding(0, dp(8), 0, dp(2));
             spending.addView(total, new LinearLayout.LayoutParams(-1, -2));
         }
-        LinearLayout balances = style.sectionCard(header, "现金余额", null);
-        buildCashBalances(balances, model);
+        List<String> cashCurrencies = cashCurrencies(model);
+        TextView cashCountJump = null;
+        if (cashCurrencies.size() > 5) {
+            cashCountJump = style.text(cashCurrencies.size() + " 种币种 ›", 12, style.muted);
+            cashCountJump.setTypeface(LedgerStyle.MEDIUM);
+            cashCountJump.setGravity(Gravity.CENTER_VERTICAL);
+            cashCountJump.setMinHeight(dp(44));
+            cashCountJump.setPaddingRelative(dp(8), 0, dp(2), 0);
+            cashCountJump.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
+            cashCountJump.setFocusable(true);
+            LedgerStyle.pressFeedback(cashCountJump);
+        }
+        LinearLayout balances = style.sectionCard(header, "现金余额", cashCountJump);
+        buildCashBalances(balances, model, cashCurrencies, cashCountJump);
         count = style.text("", LedgerStyle.CAPTION, style.muted);
-        style.statusMark(count, true);
+        count.setTypeface(LedgerStyle.MEDIUM);
+        count.setIncludeFontPadding(false);
         LinearLayout history = style.sectionCard(header, "旅行记录", count);
         filters = new RecordFilters(key -> {
             actions.filter(key);
@@ -157,21 +177,33 @@ final class ReviewPanel extends ListView {
         setAdapter(new ArrayAdapter<String>(context, android.R.layout.simple_list_item_1));
     }
 
-    private void buildCashBalances(LinearLayout card, LedgerReview model) {
+    private static List<String> cashCurrencies(LedgerReview model) {
         java.util.LinkedHashSet<String> currencySet = new java.util.LinkedHashSet<>(model.cashTotal.keySet());
         for (LedgerReview.Balance b : model.balances) currencySet.addAll(b.amounts.keySet());
-        if (currencySet.isEmpty()) {
+        return new ArrayList<>(currencySet);
+    }
+
+    private void buildCashBalances(LinearLayout card, LedgerReview model, List<String> currencies, TextView jump) {
+        if (currencies.isEmpty()) {
             text(card, "暂无现金记录", LedgerStyle.LABEL, style.muted);
             return;
         }
-        List<String> currencies = new ArrayList<>(currencySet);
         LinearLayout content = column();
         if (currencies.size() > 1) {
-            CashCurrencyStrip strip = new CashCurrencyStrip(getContext(), style, currencies,
-                    code -> populateBalanceCurrency(content, model, code));
+            final int[] activeIndex = {0};
+            CashCurrencyStrip strip = new CashCurrencyStrip(getContext(), style, currencies, code -> {
+                activeIndex[0] = Math.max(0, currencies.indexOf(code));
+                populateBalanceCurrency(content, model, code);
+            });
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, -2);
             size.topMargin = size.bottomMargin = dp(7);
             card.addView(strip, size);
+            if (jump != null) {
+                jump.setOnClickListener(v -> {
+                    LedgerStyle.hapticTick(v);
+                    style.showChoices(v, currencies, activeIndex[0], pos -> strip.selectCode(currencies.get(pos)));
+                });
+            }
         } else content.setPadding(0, dp(8), 0, 0);
         card.addView(content, fullMargin());
         populateBalanceCurrency(content, model, currencies.get(0));
@@ -317,20 +349,18 @@ final class ReviewPanel extends ListView {
 
     /** Reuse the same four choices in the summary and the searchable list. */
     private final class RecordFilters extends android.widget.HorizontalScrollView {
+        private final android.graphics.Paint linePaint = new android.graphics.Paint();
         private final TextView[] buttons = new TextView[KEYS.length];
-        private final SelectionTrack track = style.choiceTrack();
+        private final SelectionTrack track = style.underlineTrack();
 
         RecordFilters(java.util.function.Consumer<String> choose) {
             super(ReviewPanel.this.getContext());
+            linePaint.setColor(style.divider);
+            setWillNotDraw(false);
             setHorizontalScrollBarEnabled(false);
             setFillViewport(true);
             setOverScrollMode(OVER_SCROLL_NEVER);
-            // Keep the outer pill intact at either end of a scrolled row.
-            android.graphics.drawable.Drawable pill = track.getBackground();
-            track.setBackground(null);
-            setBackground(new android.graphics.drawable.InsetDrawable(pill, 0, dp(4), 0, dp(4)));
-            setPadding(0, dp(4), 0, dp(4));
-            setClipToOutline(true);
+            setPadding(0, dp(2), 0, 0);
             addView(track, new LayoutParams(-2, -2));
             for (int i = 0; i < KEYS.length; i++) {
                 String key = KEYS[i];
@@ -338,11 +368,11 @@ final class ReviewPanel extends ListView {
                 button.setGravity(Gravity.CENTER);
                 button.setTypeface(LedgerStyle.MEDIUM);
                 button.setSingleLine();
-                button.setMinHeight(dp(LedgerStyle.CONTROL_HEIGHT));
+                button.setMinHeight(dp(44));
                 button.setMinWidth(dp(52));
-                button.setPadding(dp(7), dp(4), dp(7), dp(4));
+                button.setPadding(dp(7), dp(4), dp(7), dp(6));
                 button.setFocusable(true);
-                button.setBackground(style.ripple(null, LedgerStyle.PILL_RADIUS));
+                button.setBackground(style.ripple(null, LedgerStyle.CONTROL_RADIUS));
                 LedgerStyle.pressFeedback(button);
                 button.setOnClickListener(v -> {
                     LedgerStyle.hapticTick(v);
@@ -353,12 +383,19 @@ final class ReviewPanel extends ListView {
             }
         }
 
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            canvas.drawRect(getScrollX(), getHeight() - style.hairline(),
+                    getScrollX() + getWidth(), getHeight(), linePaint);
+        }
+
         String select(String key) {
             int index = -1;
             for (int i = 0; i < buttons.length; i++) {
                 boolean active = KEYS[i].equals(key);
                 if (active) index = i;
                 buttons[i].setTextColor(active ? style.primary : style.muted);
+                buttons[i].setTypeface(active ? Typeface.DEFAULT_BOLD : LedgerStyle.MEDIUM);
                 buttons[i].setSelected(active);
             }
             track.select(index);
@@ -731,8 +768,9 @@ final class ReviewPanel extends ListView {
         private final android.graphics.Paint linePaint = new android.graphics.Paint();
         final View statusDot;
         final TextView type, time, details, money, note, receiptStatus;
-        final LinearLayout receipt, columns, left, right;
-        final ImageView thumbnail;
+        final LinearLayout receipt, columns, lead, left, right;
+        final FrameLayout iconBadge;
+        final ImageView categoryIcon, thumbnail;
 
         RecordCard(boolean compact) {
             super(ReviewPanel.this.getContext());
@@ -743,6 +781,22 @@ final class ReviewPanel extends ListView {
             int gap = dp(compact ? 10 : 13);
             columns.setPadding(0, gap, 0, gap);
             addView(columns, new FrameLayout.LayoutParams(-1, -2));
+            lead = new LinearLayout(getContext());
+            lead.setOrientation(LinearLayout.HORIZONTAL);
+            lead.setBaselineAligned(false);
+            lead.setGravity(Gravity.TOP);
+            iconBadge = new FrameLayout(getContext());
+            iconBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            categoryIcon = new ImageView(getContext());
+            categoryIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            categoryIcon.setColorFilter(style.muted);
+            int glyphSize = dp(compact ? 18 : 20);
+            iconBadge.addView(categoryIcon, new FrameLayout.LayoutParams(glyphSize, glyphSize, Gravity.CENTER));
+            int badgeSize = dp(compact ? 22 : 24);
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(badgeSize, badgeSize);
+            badgeParams.setMarginEnd(dp(10));
+            badgeParams.topMargin = dp(2);
+            lead.addView(iconBadge, badgeParams);
             left = column();
             type = style.text("", compact ? 14 : 15, style.ink);
             type.setTypeface(LedgerStyle.MEDIUM);
@@ -758,7 +812,8 @@ final class ReviewPanel extends ListView {
             left.addView(note);
             left.addView(time);
             left.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            columns.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            lead.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+            columns.addView(lead, new LinearLayout.LayoutParams(0, -2, 1));
 
             right = column();
             right.setGravity(Gravity.END);
@@ -781,7 +836,8 @@ final class ReviewPanel extends ListView {
             receipt.setMinimumWidth(dp(LedgerStyle.CONTROL_HEIGHT));
             LedgerStyle.pressFeedback(receipt);
             LinearLayout.LayoutParams receiptSize = new LinearLayout.LayoutParams(-2, -2);
-            receiptSize.setMarginEnd(dp(6));
+            receiptSize.setMarginEnd(dp(2));
+            receiptSize.topMargin = dp(4);
             right.addView(receipt, receiptSize);
             thumbnail = new ImageView(getContext());
             thumbnail.setBackground(style.rounded(style.stroke, 0, 8));
@@ -801,10 +857,11 @@ final class ReviewPanel extends ListView {
             int width = MeasureSpec.getSize(widthSpec);
             int desired = Math.max(dp(64), LedgerStyle.textWidth(money) + dp(4));
             int gap = dp(LedgerStyle.CONTROL_GAP);
+            int badge = iconBadge.getVisibility() == VISIBLE ? iconBadge.getLayoutParams().width + dp(10) : 0;
             int minCopy = Math.max(dp(108), Math.max(LedgerStyle.textWidth(type), LedgerStyle.textWidth(time)));
-            boolean stacked = width < minCopy + gap + desired;
+            boolean stacked = width < badge + minCopy + gap + desired;
             columns.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams description = (LinearLayout.LayoutParams) left.getLayoutParams();
+            LinearLayout.LayoutParams description = (LinearLayout.LayoutParams) lead.getLayoutParams();
             description.width = stacked ? -1 : 0;
             description.weight = stacked ? 0 : 1;
             description.setMarginEnd(stacked ? 0 : gap);
@@ -832,6 +889,15 @@ final class ReviewPanel extends ListView {
 
     private void bindRecord(RecordCard card, LedgerReview.Row record, boolean actionsEnabled) {
         ExpenseCategory category = ExpenseCategory.explicit(record.note);
+        int iconRes;
+        if (category == ExpenseCategory.TRANSPORT) iconRes = R.drawable.ic_category_train;
+        else if (category == ExpenseCategory.LODGING) iconRes = R.drawable.ic_category_bed;
+        else if (category == ExpenseCategory.MEALS) iconRes = R.drawable.ic_category_meal;
+        else if (LedgerReview.CASH_FILTER.equals(record.filter)) iconRes = R.drawable.ic_ledger_cash_in;
+        else if ("exchange".equals(record.filter)) iconRes = R.drawable.ic_ledger_cash_exchange;
+        else if ("transfer".equals(record.filter)) iconRes = R.drawable.ic_ledger_cash_repayment;
+        else iconRes = R.drawable.ic_ledger_receipt;
+        card.categoryIcon.setImageResource(iconRes);
         card.type.setText(record.type + (category == ExpenseCategory.OTHER ? "" : " · " + category.label));
         card.time.setText(record.time);
         String amount = record.amount.replace(" + ", "\n+ ");
